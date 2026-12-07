@@ -1,0 +1,23 @@
+# terraform.tfvars.example — modelo SEM valores reais (Req. 1.5/1.6).
+#
+# Como usar:
+#   cp terraform.tfvars.example terraform.tfvars
+#   # edite e preencha os placeholders abaixo
+#   terraform -chdir=aws-lab/infra apply
+#
+# O arquivo terraform.tfvars REAL (com ARN e nome do bucket) NÃO é
+# versionado: está coberto pelo aws-lab/.gitignore (terraform.tfvars /
+# *.tfvars). Somente este exemplo entra no repositório.
+#
+# Onde obter os valores (sessão do Learner Lab):
+#   - arn_labrole: AWS Details -> LabRole (ARN arn:aws:iam::<conta>:role/LabRole)
+#     ou `aws sts get-caller-identity` após exportar as credenciais.
+#   - nome_bucket: escolha um nome único global em minúsculas (3-63 chars,
+#     letras minúsculas, números, pontos e hífens).
+
+arn_labrole = "<ARN_DA_LABROLE>"
+nome_bucket = "<nome-unico-do-bucket>"
+
+# Opcionais (defaults mostrados; descomente para alterar):
+# aws_region   = "us-east-1"
+# nome_database = "bigdata_db"
