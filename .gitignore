@@ -30,3 +30,5 @@ credentials
 *.key
 
 .DS_Store
+.kiro/
+_dbg*.py

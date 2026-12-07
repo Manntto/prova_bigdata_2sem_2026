@@ -24,6 +24,9 @@ credentials
 *.pem
 *.key
 
+# --- Dados em escala e artefatos grandes (gerados, não versionados) ---
+data/
+
 # --- Python ---
 __pycache__/
 *.py[cod]
