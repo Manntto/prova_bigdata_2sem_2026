@@ -23,6 +23,11 @@ WORKDIR /app
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
+# O requirements.txt do enunciado não traz FastAPI/uvicorn, necessários ao
+# estágio api (escolha justificada em docs/DECISOES.md). Versões fixas,
+# compatíveis com Python 3.10.
+RUN pip install --no-cache-dir fastapi==0.110.0 uvicorn==0.29.0
+
 # --- Spark aponta para o próprio Python do container --------------------
 ENV PYSPARK_PYTHON=python3
 ENV PYSPARK_DRIVER_PYTHON=python3

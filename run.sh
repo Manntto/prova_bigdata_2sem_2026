@@ -119,53 +119,42 @@ if [ "$ESTAGIO" != "api" ] && [ -z "$OUTPUT" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Despacho dos estágios (esqueleto — cada estágio será implementado em
-# tarefas subsequentes; por ora imprime "não implementado" e retorna 1)
+# Despacho dos estágios: cada estágio é um script em src/ que recebe
+# --input/--output (api recebe --input/--port) e retorna 0 em sucesso.
 # ---------------------------------------------------------------------------
 case "$ESTAGIO" in
     wordcount)
-        printf '[wordcount] não implementado\n' >&2
-        exit 1
+        python3 "${REPO_ROOT}/src/wordcount.py" --input "$INPUT" --output "$OUTPUT"
         ;;
     stream)
-        printf '[stream] não implementado\n' >&2
-        exit 1
+        python3 "${REPO_ROOT}/src/stream.py" --input "$INPUT" --output "$OUTPUT"
         ;;
     nosql)
-        printf '[nosql] não implementado\n' >&2
-        exit 1
+        python3 "$REPO_ROOT/src/nosql.py" --input "$INPUT" --output "$OUTPUT"
         ;;
     rdd)
-        printf '[rdd] não implementado\n' >&2
-        exit 1
+        python3 "${REPO_ROOT}/src/rdd.py" --input "$INPUT" --output "$OUTPUT"
         ;;
     sql)
-        printf '[sql] não implementado\n' >&2
-        exit 1
+        python3 "${REPO_ROOT}/src/sql.py" --input "$INPUT" --output "$OUTPUT"
         ;;
     ml)
-        printf '[ml] não implementado\n' >&2
-        exit 1
+        python3 "${REPO_ROOT}/src/ml.py" --input "$INPUT" --output "$OUTPUT"
         ;;
     nlp)
-        printf '[nlp] não implementado\n' >&2
-        exit 1
+        python3 "${REPO_ROOT}/src/nlp.py" --input "$INPUT" --output "$OUTPUT"
         ;;
     dw)
-        printf '[dw] não implementado\n' >&2
-        exit 1
+        python3 "${REPO_ROOT}/src/dw.py" --input "$INPUT" --output "$OUTPUT"
         ;;
     viz)
-        printf '[viz] não implementado\n' >&2
-        exit 1
+        python3 "${REPO_ROOT}/src/viz.py" --input "$INPUT" --output "$OUTPUT"
         ;;
     pipeline)
-        printf '[pipeline] não implementado\n' >&2
-        exit 1
+        python3 "${REPO_ROOT}/src/pipeline.py" --input "$INPUT" --output "$OUTPUT"
         ;;
     api)
-        printf '[api] não implementado\n' >&2
-        exit 1
+        python3 "${REPO_ROOT}/src/api.py" --input "$INPUT" --port "$PORT"
         ;;
     *)
         err "estágio desconhecido: ${ESTAGIO}"
