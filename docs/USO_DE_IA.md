@@ -12,7 +12,7 @@ Este relatório descreve o uso de IA neste repositório. Foi escrito pela própr
 
 ## 2. Ferramenta e modo de uso
 
-- Ferramenta: o assistente de IA integrado ao Kiro (IDE), em modo agente. `[ALUNO: preencher o nome/versão exata do modelo mostrado no Kiro; a IA não tem como confirmá-lo com segurança.]`
+- Ferramenta: o assistente de IA integrado ao Kiro (IDE), em modo agente. `[ALUNO: Matheus Mantovani/Versao 1.6.32; a IA não tem como confirmá-lo com segurança.]`
 - O assistente principal dividiu o trabalho e chamou subagentes. Os subagentes escreveram arquivos no workspace e rodaram comandos (docker, terraform, pytest, git).
 - O trabalho seguiu uma spec do Kiro em `.kiro/specs/aws-bigdata-pipeline/` (requirements, design, tasks). Essa pasta está no `.gitignore` (`.kiro/`) e não foi versionada.
 - Os registros da conversa não estão neste repositório. Ver `docs/ia/README.md`.
