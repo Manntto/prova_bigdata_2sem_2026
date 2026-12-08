@@ -15,7 +15,7 @@
 #   Q1: SELECT category, revenue FROM receita_por_categoria ORDER BY category ASC
 #   Q3: SELECT SUM(revenue) AS receita_total FROM receita_por_categoria
 #
-# Imprime DataScannedInBytes de cada query (insumo para nuvem.md §3).
+# Imprime DataScannedInBytes de cada query (apenas Q1 e Q3 na gold; a comparação de organizações físicas está em compare_physical.sh e nuvem.md §3).
 #
 # [SOMENTE NO LAB] — validação local via `bash -n crawl_and_query.sh` (sintaxe)
 set -euo pipefail
@@ -177,5 +177,5 @@ Q3_SQL="SELECT SUM(revenue) AS receita_total FROM receita_por_categoria"
 QID3=$(athena_query_wait "${Q3_SQL}" "Q3_receita_total")
 
 echo "" >&2
-echo "[crawl] resumo de DataScannedInBytes disponível acima para nuvem.md §3." >&2
+echo "[crawl] resumo de DataScannedInBytes disponível acima (Q1 e Q3 na gold)." >&2
 echo "[crawl] consultas concluídas ✓ — IDs: Q1=${QID1}  Q3=${QID3}" >&2

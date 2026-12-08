@@ -162,9 +162,12 @@ com verificação de integridade:
 bash aws-lab/scripts/ingest_raw.sh <bucket> aws-lab/data/escala
 ```
 
-O script copia cada arquivo, verifica contagem de objetos (4) e tamanho
-local vs remoto, e interrompe com mensagem de erro se qualquer arquivo
-falhar. Capture o print do `s3 ls --summarize` ao final (evidência
+O script confere que os 4 arquivos existem localmente (mostra o tamanho
+local de cada um com `wc -c` e a contagem de linhas do `events.jsonl`),
+copia cada arquivo com `aws s3 cp` (se algum falhar, tenta remover os já
+copiados e encerra com erro) e, ao final, confirma que `raw/` tem 4
+objetos. Ele **não compara** o tamanho local com o remoto; essa conferência,
+se desejada, é manual (`aws s3 ls --summarize` contra `wc -c`). Capture o print do `s3 ls --summarize` ao final (evidência
 `03-s3-raw.png`).
 
 Verificação manual:
@@ -199,7 +202,11 @@ O script:
 1. Inicia o crawler `mercado-gold-crawler` e aguarda a conclusão.
 2. Executa a consulta Q1 (receita por categoria) no Athena, database
    `bigdata_db`, com resultados gravados no prefixo `athena-results/`.
-3. Confirma que o resultado é não vazio.
+3. Executa também a consulta Q3 (`SELECT SUM(revenue) FROM
+   receita_por_categoria`) e imprime `DataScannedInBytes` e o resultado de
+   cada consulta. O script **não verifica automaticamente** que o resultado
+   é não vazio: ele só falha se a consulta falhar. Conferir o resultado
+   impresso é manual (evidência `05-athena-gold.png`).
 
 Capture o print da consulta com resultado visível (evidência
 `05-athena-gold.png`).
@@ -253,21 +260,22 @@ Capture o print ao final (evidência `06-destroy.png`).
 
 ### 2.1 Dimensionamento do Glue Job
 
-**Configuração adotada:** 2 workers `G.1.X` (cada worker = 1 DPU = 4 vCPU /
+**Configuração adotada:** 2 workers `G.1X` (cada worker = 1 DPU = 4 vCPU /
 16 GB de memória), Glue 4.0.
 
 **Justificativa:**
 
-O dataset em escala padrão é de 5.000.000 de eventos. Com base em
-experimentos locais e na estrutura do JSONL (campos `event_id`, `user_id`,
+O dataset em escala padrão é de 5.000.000 de eventos. Com base nas
+medições locais e na estrutura do JSONL (campos `event_id`, `user_id`,
 `product_id`, `event_type`, `price`, `ts`, com strings de até ~40 caracteres
-e um double), cada evento ocupa aproximadamente 120–150 bytes no JSONL não
-compactado, totalizando **~600–750 MB** para 5M de eventos.
+e um double), cada evento ocupa 130,79 bytes em média no JSONL não
+compactado (medido), totalizando 653.947.457 B (**~654 MB**, medido com `wc -c`, ver
+`docs/fundamentos.md`) para 5M de eventos.
 
 Para um volume dessa ordem (< 1 GB de JSONL):
-- 1 worker `G.1.X` seria suficiente para a leitura e validação, mas o job
-  realiza join entre eventos e produtos (que pode exigir broadcast ou
-  shuffle), tornando 2 workers o ponto de partida prudente para evitar
+- 1 worker `G.1X` seria suficiente para a leitura e validação, mas o job
+  realiza join entre eventos e produtos (250.000 produtos; o Spark escolhe
+  broadcast ou shuffle pelo tamanho estimado, não medido aqui), tornando 2 workers o ponto de partida prudente para evitar
   spill para disco e manter execução em tempo razoável (meta < 10 min).
 - 4 workers ou `G.2.X` seriam superdimensionados para esse volume e
   dobrariam o custo de DPU sem redução proporcional de tempo para dados
@@ -275,9 +283,9 @@ Para um volume dessa ordem (< 1 GB de JSONL):
 
 | Configuração | DPUs | Custo/min (Glue 4.0) | Trade-off |
 |---|---|---|---|
-| 1 worker G.1.X | 1 | $0,0073/min | Risco de OOM no join/shuffle; não recomendado |
-| **2 workers G.1.X** | **2** | **$0,0147/min** | **Equilíbrio custo/resiliência para ~600 MB** |
-| 4 workers G.1.X | 4 | $0,0293/min | Superdimensionado; útil somente para >2 GB |
+| 1 worker G.1X | 1 | $0,0073/min | Risco de OOM no join/shuffle; não recomendado |
+| **2 workers G.1X** | **2** | **$0,0147/min** | **Equilíbrio custo/resiliência para ~654 MB** |
+| 4 workers G.1X | 4 | $0,0293/min | Superdimensionado; útil somente para >2 GB |
 | 2 workers G.2.X | 4 | $0,0293/min | Memória extra desnecessária para dados tabulares simples |
 
 Cálculo do custo de referência (2 DPUs × $0,44/DPU-h):
@@ -290,11 +298,18 @@ Cálculo do custo de referência (2 DPUs × $0,44/DPU-h):
 
 | Métrica | Valor esperado (estimativa) | Valor observado |
 |---|---|---|
-| Tempo de execução | 5–12 min para ~600 MB JSONL | [MEDIR NO LAB] |
+| Tempo de execução | 5–12 min para ~654 MB JSONL | [MEDIR NO LAB] |
 | DPU-horas consumidas | 2 DPUs × (~0,15 h) = ~0,3 DPU-h | [MEDIR NO LAB] |
 | Custo do run único | ~$0,13 (estimado) | [MEDIR NO LAB] |
 
 ### 2.2 Estimativa de custo para 1 TB por base
+
+> **Aviso (inconsistência conhecida, não corrigida):** a extrapolação para
+> 1 TB abaixo trata 1 TB de JSONL como "~1.000 MB". 1 TB são cerca de
+> 1.000.000 MB, ou seja, ~1.530 vezes os 654 MB do dataset em escala. Os
+> tempos, DPU-horas e o custo do Glue desta seção subestimam o job em
+> ordens de grandeza e precisam ser recalculados (ou substituídos pela
+> medição do Lab) antes de serem usados.
 
 **Premissas declaradas:**
 
@@ -305,11 +320,11 @@ Cálculo do custo de referência (2 DPUs × $0,44/DPU-h):
   base → ~6,84 TB total armazenado**.
 - Para simplificação: considera **~7 TB de armazenamento S3** (raw +
   silver + gold, arredondado).
-- Glue Job: extrapolado linearmente de 5M eventos (~600 MB JSONL) para
+- Glue Job: extrapolado linearmente de 5M eventos (~654 MB JSONL) para
   1 TB de events = **~8,3× mais dados → ~8,3× mais tempo**.
-  Estimativa de tempo para 1 TB: se 600 MB leva ~10 min com 2 workers,
+  Estimativa de tempo para 1 TB: se 654 MB leva ~10 min com 2 workers,
   1.000 MB levaria ~16–17 min; para 1 TB de JSONL bruto (~1.000 MB):
-  estimativa de **15–20 min com 2 workers G.1.X**.
+  estimativa de **15–20 min com 2 workers G.1X**.
   Para 4 TB total (4 bases de 1 TB cada): **4 execuções × 20 min = 80 min
   de job = ~1,33 h de DPU × 2 DPUs = ~2,67 DPU-h por ciclo completo**.
 - Crawler: 1 execução por ciclo, ~2 min com 1 DPU (estimativa conservadora).
@@ -325,15 +340,19 @@ Cálculo do custo de referência (2 DPUs × $0,44/DPU-h):
 
 | Serviço | Preço unitário | Fonte | Data de consulta |
 |---|---|---|---|
-| S3 Standard (armazenamento) | $0,023/GB-mês (primeiros 50 TB) | [Amazon S3 Pricing](https://aws.amazon.com/s3/pricing/) | Julho 2025 |
-| Glue ETL Job (Glue 4.0) | $0,44/DPU-hora | [AWS Glue Pricing](https://aws.amazon.com/glue/pricing/) | Julho 2025 |
-| Glue Crawler | $0,44/DPU-hora (mín. 10 min) | [AWS Glue Pricing](https://aws.amazon.com/glue/pricing/) | Julho 2025 |
-| Glue Data Catalog | Gratuito até 1M objetos/mês | [AWS Glue Pricing](https://aws.amazon.com/glue/pricing/) | Julho 2025 |
-| Athena (Engine v3, per-TB) | $5,00/TB escaneado | [Amazon Athena Pricing](https://aws.amazon.com/athena/pricing/) | Julho 2025 |
-| S3 PUT requests (ingestão) | $0,005 por 1.000 PUTs | [Amazon S3 Pricing](https://aws.amazon.com/s3/pricing/) | Julho 2025 |
-| S3 GET requests (leitura Glue) | $0,0004 por 1.000 GETs | [Amazon S3 Pricing](https://aws.amazon.com/s3/pricing/) | Julho 2025 |
+| S3 Standard (armazenamento) | $0,023/GB-mês (primeiros 50 TB) | [Amazon S3 Pricing](https://aws.amazon.com/s3/pricing/) | consultado durante a elaboração; verificar antes de usar |
+| Glue ETL Job (Glue 4.0) | $0,44/DPU-hora | [AWS Glue Pricing](https://aws.amazon.com/glue/pricing/) | consultado durante a elaboração; verificar antes de usar |
+| Glue Crawler | $0,44/DPU-hora (mín. 10 min) | [AWS Glue Pricing](https://aws.amazon.com/glue/pricing/) | consultado durante a elaboração; verificar antes de usar |
+| Glue Data Catalog | Gratuito até 1M objetos/mês | [AWS Glue Pricing](https://aws.amazon.com/glue/pricing/) | consultado durante a elaboração; verificar antes de usar |
+| Athena (Engine v3, per-TB) | $5,00/TB escaneado | [Amazon Athena Pricing](https://aws.amazon.com/athena/pricing/) | consultado durante a elaboração; verificar antes de usar |
+| S3 PUT requests (ingestão) | $0,005 por 1.000 PUTs | [Amazon S3 Pricing](https://aws.amazon.com/s3/pricing/) | consultado durante a elaboração; verificar antes de usar |
+| S3 GET requests (leitura Glue) | $0,0004 por 1.000 GETs | [Amazon S3 Pricing](https://aws.amazon.com/s3/pricing/) | consultado durante a elaboração; verificar antes de usar |
 
 > *Content was rephrased for compliance with licensing restrictions.*
+>
+> **Aviso:** são preços públicos da AWS e mudam com o tempo. A data exata
+> da consulta não foi registrada; confirme cada valor nas páginas citadas
+> antes de usar a estimativa.
 
 **Cálculo por serviço:**
 
@@ -423,99 +442,130 @@ custo marginal baixo por ciclo.
 
 ### 3.1 Descrição do experimento
 
-Objetivo: comparar o custo e o tempo de consulta da mesma query sobre a
-tabela `receita_por_categoria` em dois formatos físicos distintos, usando
-exatamente o mesmo volume de dados e a mesma SQL.
+**Objetivo:** medir como a organização física de uma mesma tabela muda o
+volume escaneado (`DataScannedInBytes`) e o tempo de uma mesma consulta.
 
-**Formato A — Parquet particionado por `category` (formato adotado na gold):**
+**Tabela usada:** os eventos da silver (5.000.000 de linhas), gravados pelo
+job em `s3://<bucket>/silver/` como Parquet **sem** `partitionBy`. A gold não
+serve para este teste: `receita_por_categoria` tem 5 linhas e o Athena cobra
+no mínimo 10 MB por consulta, então qualquer organização daria o mesmo
+resultado. O job e o crawler não criam partições nem JSON; as variantes B e C
+abaixo só existem dentro do experimento, criadas no Athena por CTAS.
 
-- Localização: `s3://<bucket>/gold/receita_por_categoria/`
-- Formato: Parquet, escrito pelo job PySpark com `mode("overwrite")` e
-  particionamento por `category`.
-- Layout: um subdiretório por categoria, ex.
-  `receita_por_categoria/category=eletronicos/part-0000.parquet`.
-- Tabela no Glue: `receita_por_categoria` em `bigdata_db`, registrada pelo
-  crawler.
+| Variante | Organização física | Tabela | Destino em S3 |
+|---|---|---|---|
+| A | Parquet sem partição (o layout que o job grava) | `cmp_eventos_parquet` | `experiencias/cmp_eventos_parquet/` |
+| B | Parquet particionado por `event_type` | `cmp_eventos_part` | `experiencias/cmp_eventos_part/` |
+| C | JSON em linhas | `cmp_eventos_json` | `experiencias/cmp_eventos_json/` |
 
-**Formato B — JSON flat (sem particionamento, formato linha por linha):**
+As três saem da mesma tabela externa `cmp_silver`, então os dados são
+idênticos e só muda a organização. Execução automática:
 
-- Localização: `s3://<bucket>/experiencias/receita_por_categoria_json/`
-- Formato: JSON (um objeto por linha), gravado pela mesma query do job
-  ou pelo script `crawl_and_query.sh` (que escreve uma variante JSON no
-  prefixo `experiencias/` antes das consultas de comparação).
-- Layout: arquivo(s) JSON planos, sem subdiretórios de partição.
-- Tabela no Glue: `receita_por_categoria_json` em `bigdata_db`, registrada
-  pelo mesmo crawler ou por um `CREATE TABLE` manual no Athena.
-
-**Procedimento para replicar o experimento:**
-
-1. Executar o job normalmente — a gold em Parquet já existe em
-   `s3://<bucket>/gold/receita_por_categoria/`.
-2. O script `crawl_and_query.sh` grava adicionalmente uma cópia JSON flat
-   em `s3://<bucket>/experiencias/receita_por_categoria_json/` sobre os
-   mesmos dados de saída do job.
-3. No Athena, selecionar o database `bigdata_db` e executar a mesma query
-   sobre cada tabela:
-
-```sql
--- Consulta de teste (idêntica nos dois formatos):
-SELECT category, SUM(revenue) AS receita_total
-FROM receita_por_categoria
-GROUP BY category
-ORDER BY category ASC;
+```bash
+bash aws-lab/scripts/compare_physical.sh <bucket> bigdata_db s3://<bucket>/athena-results/
 ```
 
+O script esvazia `experiencias/cmp_*`, cria as tabelas, imprime o tamanho em
+S3 de cada variante e, para cada uma, `DataScannedInBytes` e tempo
+(`EngineExecutionTimeInMillis` e `TotalExecutionTimeInMillis`, obtidos com
+`aws athena get-query-execution`). Ele nunca foi executado (depende do Lab).
+
+**DDL da tabela externa** (a coluna `event_time` é `timestamp` porque a silver
+a grava assim; ver `aws-lab/REGRAS_SILVER.md`):
+
 ```sql
--- Mesmo SQL no formato JSON:
-SELECT category, SUM(revenue) AS receita_total
-FROM receita_por_categoria_json
-GROUP BY category
-ORDER BY category ASC;
+CREATE EXTERNAL TABLE cmp_silver (
+  event_id string, user_id string, product_id string,
+  event_type string, price double, event_time timestamp)
+STORED AS PARQUET
+LOCATION 's3://<bucket>/silver/';
 ```
 
-4. Para cada execução, registrar `DataScannedInBytes` (campo da resposta
-   `GetQueryExecution`) e o tempo de execução exibido pelo Athena.
+A quarentena fica em `silver/quarentena/` com outro schema. Os CTAS abaixo a
+excluem pelo `"$path"`:
+
+**CTAS A, B e C:**
+
+```sql
+-- A) Parquet sem partição
+CREATE TABLE cmp_eventos_parquet
+WITH (format = 'PARQUET', write_compression = 'SNAPPY',
+      external_location = 's3://<bucket>/experiencias/cmp_eventos_parquet/')
+AS SELECT event_id, user_id, product_id, event_type, price, event_time
+   FROM cmp_silver WHERE "$path" NOT LIKE '%/quarentena/%';
+
+-- B) Parquet particionado por event_type (coluna de partição por último)
+CREATE TABLE cmp_eventos_part
+WITH (format = 'PARQUET', write_compression = 'SNAPPY',
+      partitioned_by = ARRAY['event_type'],
+      external_location = 's3://<bucket>/experiencias/cmp_eventos_part/')
+AS SELECT event_id, user_id, product_id, price, event_time, event_type
+   FROM cmp_silver WHERE "$path" NOT LIKE '%/quarentena/%';
+
+-- C) JSON em linhas
+CREATE TABLE cmp_eventos_json
+WITH (format = 'JSON',
+      external_location = 's3://<bucket>/experiencias/cmp_eventos_json/')
+AS SELECT event_id, user_id, product_id, event_type, price, event_time
+   FROM cmp_silver WHERE "$path" NOT LIKE '%/quarentena/%';
+```
+
+**Consulta de teste** (idêntica nas três tabelas, trocando só o nome):
+
+```sql
+SELECT SUM(price) AS receita
+FROM cmp_eventos_parquet   -- ou cmp_eventos_part / cmp_eventos_json
+WHERE event_type = 'purchase';
+```
+
+Para medir à mão, após cada consulta:
+
+```bash
+aws athena get-query-execution --query-execution-id <QID> \
+  --query "QueryExecution.Statistics.[DataScannedInBytes,EngineExecutionTimeInMillis,TotalExecutionTimeInMillis]"
+```
 
 ### 3.2 Resultados
 
-| Métrica | Parquet particionado (Formato A) | JSON flat (Formato B) |
-|---|---|---|
-| Volume escaneado | [MEDIR NO LAB] | [MEDIR NO LAB] |
-| Tempo de consulta | [MEDIR NO LAB] | [MEDIR NO LAB] |
-| Custo estimado (a $5/TB) | [MEDIR NO LAB] | [MEDIR NO LAB] |
+| Métrica | A: Parquet sem partição | B: Parquet por `event_type` | C: JSON em linhas |
+|---|---|---|---|
+| Tamanho em S3 | [MEDIR NO LAB] | [MEDIR NO LAB] | [MEDIR NO LAB] |
+| `DataScannedInBytes` | [MEDIR NO LAB] | [MEDIR NO LAB] | [MEDIR NO LAB] |
+| Tempo (`EngineExecutionTimeInMillis`) | [MEDIR NO LAB] | [MEDIR NO LAB] | [MEDIR NO LAB] |
+| Custo a US$ 5/TB (mín. 10 MB por consulta) | [MEDIR NO LAB] | [MEDIR NO LAB] | [MEDIR NO LAB] |
 
-### 3.3 Explicação da diferença esperada
+### 3.3 O que se espera medir e por quê
 
-A diferença esperada tem três causas físicas:
+**Medido localmente (não é resultado do Athena):** para os mesmos 5.000.000
+de eventos, `events.jsonl` tem 653.947.457 B e `events.parquet` tem
+88.591.951 B, uma razão de **7,38x** (`docs/fundamentos.md`). É o argumento
+medido a favor do Parquet sobre o JSON. Vale para os arquivos do gerador;
+nos CTAS do Athena o tamanho final pode diferir.
 
-**Formato colunar vs. orientado a linha:**
-Parquet é um formato colunar: os valores de cada coluna são armazenados
-contiguamente. Para uma query que lê apenas `category` e `revenue`, o
-Athena lê somente os dois segmentos de coluna correspondentes, ignorando
-os demais. JSON (orientado a linha) exige leitura de cada linha completa
-para extrair qualquer campo — o Athena escaneia todo o arquivo mesmo para
-projeções parciais.
+**Formato colunar (A e B contra C):** no Parquet os valores de cada coluna
+ficam contíguos. A consulta de teste lê só `event_type` e `price`, então o
+Athena lê esses dois segmentos de coluna, uma fração dos ~88,59 MB. No JSON o
+Athena precisa ler todas as linhas inteiras, ou seja, o volume completo do
+arquivo (~654 MB se estiver sem compressão).
 
-**Compressão:**
-Parquet aplica compressão por coluna (Snappy por padrão no PySpark), com
-razão de compressão típica de 3–10× sobre dados relacionais. JSON não tem
-compressão nativa nos arquivos gerados pelo Spark (a menos que configurado
-explicitamente). Para dados numéricos como `revenue`, a diferença de tamanho
-é substancial: valores `double` ocupam 8 bytes em Parquet codificado vs.
-uma representação de texto variável em JSON.
+**Compressão:** o Parquet comprime por coluna (Snappy no CTAS acima). O
+CTAS com `format = 'JSON'` não define compressão; o Athena pode comprimir a
+saída por padrão. Se o tamanho em S3 da variante C vier bem menor que
+~654 MB, a razão de 7,38x não se aplica diretamente à comparação e isso
+deve ser dito ao reportar o resultado.
 
-**Predicate pushdown e eliminação de partição:**
-No Formato A (Parquet particionado por `category`), se a query incluir um
-filtro `WHERE category = 'eletronicos'`, o Athena acessa apenas o
-subdiretório `category=eletronicos/` e ignora todos os demais. No Formato B
-(JSON flat), o Athena precisa escanear o arquivo completo para aplicar
-qualquer filtro, pois não há metadados de partição.
+**Poda de partição (B contra A):** com `WHERE event_type = 'purchase'`, B lê
+só o diretório `event_type=purchase/`, que concentra 500.338 dos 5.000.000
+eventos (cerca de 10%, `docs/fundamentos.md`). A tem de ler os segmentos de
+coluna de todos os eventos e filtrar depois (o Parquet ainda pode pular row
+groups pelas estatísticas, mas com 3 valores bem misturados isso rende
+pouco). Como a coluna de partição não é gravada dentro dos arquivos de B,
+B também escaneia menos bytes por linha lida.
 
-**Resultado esperado:** o Formato A (Parquet particionado) deve escanear
-significativamente menos dados que o Formato B (JSON flat) para a mesma
-query — a diferença típica em cenários reais é de **5× a 20×** no volume
-escaneado, com impacto proporcional no custo do Athena e redução de 30–70%
-no tempo de consulta.
+**Resultado esperado (hipótese a confirmar):** `DataScannedInBytes` de C
+maior que o de A e o de A maior que o de B. Nenhuma razão numérica é
+afirmada aqui além dos 7,38x medidos localmente; os números do Athena ficam
+**[MEDIR NO LAB]**.
 
 ---
 
