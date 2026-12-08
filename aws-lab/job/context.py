@@ -29,6 +29,8 @@ class ContextoGlue:
         self.raw_prefix = args.get("RAW_PREFIX", "")
         self.output_prefix = args.get("OUTPUT_PREFIX", "")
         self._args = args
+        self.args = args
+        self.glue_context = None
 
     @property
     def input_dir(self) -> str:
@@ -42,10 +44,10 @@ class ContextoGlue:
     def spark_session(self):
         """SparkSession do runtime Glue, via GlueContext."""
         from awsglue.context import GlueContext
-        from awsglue.utils import getSparkContext  # noqa: F401 (indireto)
+        from pyspark.context import SparkContext
 
-        glue_ctx = GlueContext(getSparkContext())  # type: ignore[no-untyped-call]
-        return glue_ctx.spark_session
+        self.glue_context = GlueContext(SparkContext.getOrCreate())
+        return self.glue_context.spark_session
 
     def __repr__(self) -> str:  # pragma: no cover
         return (
@@ -126,10 +128,11 @@ def detectar_contexto(argv=None):
     except ImportError:
         return ContextoLocal(argv)
 
-    args = getResolvedOptions(
-        sys.argv,
-        ["JOB_NAME", "RAW_PREFIX", "OUTPUT_PREFIX", "input", "output"],
-    )
+    # Só JOB_NAME/RAW_PREFIX/OUTPUT_PREFIX são obrigatórios no Glue;
+    # getResolvedOptions falha se pedirmos um argumento ausente do argv.
+    obrigatorios = ["JOB_NAME", "RAW_PREFIX", "OUTPUT_PREFIX"]
+    opcionais = [n for n in ("input", "output") if f"--{n}" in sys.argv]
+    args = getResolvedOptions(sys.argv, obrigatorios + opcionais)
     # `input`/`output` (se fornecidos) sobrescrevem os prefixos, permitindo
     # apontar o job Glue para outros prefixos S3.
     if args.get("input"):

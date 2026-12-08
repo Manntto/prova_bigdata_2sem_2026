@@ -50,6 +50,10 @@ resource "aws_glue_job" "this" {
     # do Spark em S3; apontar para o bucket do pipeline evita qualquer
     # dependência de buckets de terceiros.
     "--TempDir" = "s3://${var.nome_bucket}/temp/"
+    # O Glue só baixa o script principal (job.py). Os módulos irmãos
+    # (context, io_paths, transforms, validation) vão num zip na raiz,
+    # gerado por aws-lab/scripts/package_job.sh.
+    "--extra-py-files" = "s3://${var.nome_bucket}/scripts/job_modules.zip"
   }
 
   tags = {
@@ -58,15 +62,36 @@ resource "aws_glue_job" "this" {
   }
 }
 
+# O Glue Crawler valida que o alvo S3 existe ("Unable to validate s3 target
+# ... Not Found") e a gold/ só é criada depois da primeira execução do job.
+# Este objeto vazio "gold/" garante o prefixo. aws_s3_object só usa
+# PutObject/HeadObject (não chama as APIs que a SCP do Lab nega).
+resource "aws_s3_object" "gold_prefix" {
+  bucket     = var.nome_bucket
+  key        = "gold/"
+  content    = ""
+  depends_on = [awscc_s3_bucket.this]
+}
+
 resource "aws_glue_crawler" "gold" {
+  depends_on = [aws_s3_object.gold_prefix]
+
   name          = "mercado-gold-crawler"
   role          = var.arn_labrole
   database_name = var.nome_database
   description   = "Crawler da camada gold: registra receita_por_categoria e metricas_por_event_type no Data Catalog para o Athena."
 
-  # Alvo: prefixo gold/ do bucket criado por awscc_s3_bucket.this.
+  # Alvos: um por tabela da camada gold (subdiretórios de gold/).
+  # MEDIDO no Learner Lab: com um único alvo s3://<bucket>/gold/ o crawler
+  # juntou as duas pastas numa só tabela "gold" (colunas misturadas e
+  # partition_0), mesmo com schemas diferentes. Com um alvo por pasta, cada
+  # tabela recebe o nome da própria pasta (receita_por_categoria e
+  # metricas_por_event_type).
   s3_target {
-    path = "s3://${var.nome_bucket}/gold/"
+    path = "s3://${var.nome_bucket}/gold/receita_por_categoria/"
+  }
+  s3_target {
+    path = "s3://${var.nome_bucket}/gold/metricas_por_event_type/"
   }
 
   # Agendamento MANUAL por padrão (sem schedule): o crawler é disparado
@@ -77,16 +102,6 @@ resource "aws_glue_crawler" "gold" {
   recrawl_policy {
     recrawl_behavior = "CRAWL_EVERYTHING"
   }
-
-  # Crawler settings: agrupa schemas compatíveis em uma única tabela por
-  # prefixo (gold/receita_por_categoria/ e gold/metricas_por_event_type/
-  # viram 1 tabela externa cada, no formato Parquet).
-  configuration = jsonencode({
-    Version = 1.0
-    Grouping = {
-      TableGroupingPolicy = "CombineCompatibleSchemas"
-    }
-  })
 
   tags = {
     Pipeline = "bigdata"

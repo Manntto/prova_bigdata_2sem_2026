@@ -36,12 +36,48 @@ fi
 # ---------------------------------------------------------------------------
 # 1. Esvaziar o bucket
 # ---------------------------------------------------------------------------
-echo "[destroy] esvaziando bucket s3://${BUCKET} ..." >&2
+# O bucket tem versionamento: `s3 rm --recursive` só cria delete markers e o
+# bucket continuaria não-vazio (BucketNotEmpty). Apagamos todas as versões e
+# delete markers, em lotes de até 1000, paginando.
 
-if ! aws s3 rm "s3://${BUCKET}" --recursive; then
-    echo "[destroy] AVISO: 's3 rm' retornou erro — talvez o bucket já esteja vazio." >&2
+# montar_delete_json: lê no stdin a resposta de `list-object-versions`
+# (já filtrada por --query para uma lista [{Key,VersionId}, ...]) e imprime
+# {"Objects":[...],"Quiet":true}. Imprime nada e retorna 1 se a lista for
+# vazia/null.
+montar_delete_json() {
+    python3 -c '
+import json, sys
+txt = sys.stdin.read().strip()
+itens = json.loads(txt) if txt else None
+if not itens:
+    sys.exit(1)
+print(json.dumps({"Objects": itens[:1000], "Quiet": True}))
+'
+}
+
+# listar_versoes: lista até 1000 versões OU delete markers (arg: Versions|DeleteMarkers)
+listar_versoes() {
+    aws s3api list-object-versions --bucket "${BUCKET}" --max-items 1000 \
+        --query "${1}[].{Key:Key,VersionId:VersionId}" --output json
+}
+
+esvaziar_bucket_versionado() {
+    local tipo json resp
+    for tipo in Versions DeleteMarkers; do
+        while true; do
+            resp="$(listar_versoes "${tipo}")"
+            if ! json="$(printf '%s' "${resp}" | montar_delete_json)"; then
+                break
+            fi
+            aws s3api delete-objects --bucket "${BUCKET}" --delete "${json}" >/dev/null || return 1
+        done
+    done
+}
+
+echo "[destroy] esvaziando bucket s3://${BUCKET} (versões e delete markers) ..." >&2
+if ! esvaziar_bucket_versionado; then
+    echo "[destroy] AVISO: esvaziamento retornou erro — talvez o bucket já esteja vazio." >&2
 fi
-
 echo "[destroy] bucket esvaziado ✓" >&2
 
 # ---------------------------------------------------------------------------

@@ -78,18 +78,13 @@ def main() -> None:
     if ctx.is_glue:
         try:
             from awsglue.job import Job
-            from awsglue.utils import getResolvedOptions
 
-            glue_job = Job(spark._jvm.com.amazonaws.services.glue.GlueContext(  # type: ignore[attr-defined]
-                spark.sparkContext._jvm  # type: ignore[attr-defined]
-            ))
-            args = getResolvedOptions(sys.argv, ["JOB_NAME"])
-            glue_job.init(args["JOB_NAME"], args)
-        except Exception:
-            # Se a inicialização do Job Glue falhar por alguma razão,
-            # continuamos sem commit (não crítico para a lógica).
+            glue_job = Job(ctx.glue_context)
+            glue_job.init(ctx.args["JOB_NAME"], ctx.args)
+        except Exception as exc:
+            _erro(f"ao inicializar o Job Glue: {exc}")
+            traceback.print_exc(file=sys.stderr)
             glue_job = None
-
     # 3. Leitura raw --------------------------------------------------------
     caminho_events = arquivo_raw(ctx, "events.jsonl")
     caminho_products = arquivo_raw(ctx, "products.json")
@@ -211,7 +206,7 @@ def main() -> None:
 
     # 10. Concluído ---------------------------------------------------------
     _log("CONCLUÍDO")
-    sys.exit(0)
+    return
 
 
 if __name__ == "__main__":

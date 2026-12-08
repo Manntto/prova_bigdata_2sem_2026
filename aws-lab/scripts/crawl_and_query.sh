@@ -12,7 +12,7 @@
 #                 (default: s3://<BUCKET>/athena-results/)
 #
 # Consultas executadas:
-#   Q1: SELECT category, revenue FROM receita_por_categoria ORDER BY category ASC
+#   Q1: SELECT category, CAST(revenue AS DECIMAL(18,2)) AS revenue FROM receita_por_categoria ORDER BY category ASC
 #   Q3: SELECT SUM(revenue) AS receita_total FROM receita_por_categoria
 #
 # Imprime DataScannedInBytes de cada query (apenas Q1 e Q3 na gold; a comparação de organizações físicas está em compare_physical.sh e nuvem.md §3).
@@ -158,7 +158,8 @@ for TABELA in "receita_por_categoria" "metricas_por_event_type"; do
         --output text 2>/dev/null || echo "0")
 
     if [[ "${COUNT}" -eq 0 ]]; then
-        echo "[crawl] AVISO: tabela '${TABELA}' não encontrada no Catalog." >&2
+        echo "[crawl] ERRO: tabela '${TABELA}' não encontrada no Catalog (confira os dois s3_target do crawler)." >&2
+        exit 1
     else
         echo "[crawl]   tabela '${TABELA}' registrada ✓" >&2
     fi
@@ -169,7 +170,7 @@ done
 # ---------------------------------------------------------------------------
 
 # Q1: receita por categoria — resultado principal (evidência 5)
-Q1_SQL="SELECT category, revenue FROM receita_por_categoria ORDER BY category ASC"
+Q1_SQL="SELECT category, CAST(revenue AS DECIMAL(18,2)) AS revenue FROM receita_por_categoria ORDER BY category ASC"
 QID1=$(athena_query_wait "${Q1_SQL}" "Q1_receita_por_categoria")
 
 # Q3: verificação de consistência (soma total)
