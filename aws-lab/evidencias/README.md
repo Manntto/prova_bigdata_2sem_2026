@@ -81,18 +81,25 @@ terraform apply -var-file=terraform.tfvars
 
 (confirme o plano digitando `yes`).
 
+**Atenção (declarar no `nuvem.md`):** o apply real, que criou os recursos,
+foi rodado numa etapa anterior da sessão. Por isso o print deve ser de uma
+nova execução de `terraform -chdir=aws-lab/infra apply -var-file=terraform.tfvars`,
+que é idempotente: mostra `Apply complete` (sem recursos novos) e os
+outputs. Isso já está declarado no `nuvem.md` (§1.7); o print não deve ser
+apresentado como o apply de criação.
+
 **O que deve estar visível:**
 
-- as linhas finais `Apply complete! Resources: N added, 0 changed, 0 destroyed.`
-  (N = recursos criados);
+- as linhas finais `Apply complete!` (no re-apply idempotente, sem recursos
+  novos; no apply de criação seria `N added`);
 - os `output`s do Terraform (nome do bucket, ARN da LabRole, database);
 - data/hora do terminal.
 
 **Mascaramento:** se o ARN da LabRole (com a conta) aparecer no output,
 cobrir os dígitos da conta.
 
-**Critério de aceite:** `Apply complete!` com recursos adicionados e zero
-destruídos, sem erro.
+**Critério de aceite:** `Apply complete!` com zero recursos destruídos, sem
+erro, e os outputs visíveis.
 
 ## 3. Dataset em escala no S3 (`03-s3-raw.png`)
 
@@ -120,8 +127,11 @@ Dataset_Escala (5 milhões de eventos).
 **Comando exato (CLI):**
 
 ```bash
-aws glue get-job-run --job-name <nome-do-job> --run-id <run-id> \
-  --query 'JobRun.[JobRunState,StartedOn,CompletedOn]'
+# pegar o id do run mais recente:
+aws glue get-job-runs --job-name mercado-etl --query 'JobRuns[0].Id'
+
+aws glue get-job-run --job-name mercado-etl --run-id <id> \
+  --query 'JobRun.[JobRunState,StartedOn,CompletedOn,ExecutionTime,DPUSeconds]'
 ```
 
 Alternativa: console Glue → Jobs → runs do job, com a linha do run exibindo
@@ -143,7 +153,7 @@ Dataset_Escala.
 **Comando/ação exata** (console Athena, database `bigdata_db`, ou via CLI):
 
 ```sql
-SELECT category, revenue
+SELECT category, CAST(revenue AS DECIMAL(18,2)) AS revenue
 FROM receita_por_categoria
 ORDER BY category ASC;
 ```
@@ -152,7 +162,7 @@ ORDER BY category ASC;
 
 - a consulta SQL acima no editor;
 - o **resultado não vazio** (linhas com `category` e `revenue`, 2 casas
-  decimais);
+  decimais; o `CAST` evita a notação científica, ex. `2.531575977E7`);
 - `Data scanned` e o tempo de consulta exibidos pelo Athena;
 - a região `us-east-1` e o database `bigdata_db` selecionados;
 - data/hora.
@@ -167,15 +177,16 @@ categoria/receita, ordenado por categoria.
 **Comando exato:**
 
 ```bash
-cd aws-lab/scripts
-./destroy.sh
-# (o script esvazia o bucket com aws s3 rm s3://<bucket> --recursive
-#  e então roda:) terraform -chdir=../infra destroy -var-file=terraform.tfvars
+bash aws-lab/scripts/destroy.sh <bucket>
+# O script esvazia o bucket (todas as versões e delete markers, pois o
+# bucket tem versionamento) e então roda:
+#   terraform -chdir=aws-lab/infra destroy -var-file=terraform.tfvars
 ```
+O destroy ainda não foi executado no Lab (**[MEDIR NO LAB]**).
 
 **O que deve estar visível:**
 
-- as mensagens de remoção de objetos do bucket (`delete:` por objeto) e
+- as mensagens de remoção de objetos, versões e delete markers do bucket e
   as linhas finais `Destroy complete! Resources: N destroyed.`;
 - a verificação de que o bucket saiu (`aws s3api head-bucket` falhando /
   404, se incluída no script);

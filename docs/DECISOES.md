@@ -148,24 +148,25 @@ Uma entrada para cada decisão abaixo, com os mesmos campos:
 - Regras de validação da silver e tratamento dos rejeitados
 - Escolha das tabelas gold
 - Tipo e número de workers do job
+- Crawler com dois alvos S3 (entrada g)
 - Organização física dos dados comparada no Athena
 
 ---
 
 ### Nuvem (a) — Alternativa ao `aws_s3_bucket` bloqueado pela SCP do Lab
 
-**Problema:** o recurso nativo `aws_s3_bucket` do provider `hashicorp/aws` executa, durante `create`/`read`, chamadas de metadados do S3 (`s3:GetAccelerateConfiguration` e leitura de Object Lock) que a SCP do Learner Lab nega com `AccessDenied` mesmo usando a LabRole. Isso torna o `terraform apply` inviável com o recurso nativo.
+**Problema:** segundo a documentação pública e a literatura (fontes em `nuvem.md` §5.1), o recurso nativo `aws_s3_bucket` do provider `hashicorp/aws` executa, durante `create`/`read`, chamadas de metadados do S3 (`s3:GetAccelerateConfiguration` e leitura de Object Lock) que a SCP do Learner Lab nega com `AccessDenied` mesmo usando a LabRole. Isso tornaria o `terraform apply` inviável com o recurso nativo. Esse bloqueio não foi reproduzido por nós.
 
 **Escolha:** `awscc_s3_bucket` do provider `hashicorp/awscc` versão `1.9.0` (CloudControl API / CloudFormation schema). O recurso cria o bucket via `CreateBucket` da API CloudControl sem as chamadas extras de metadados negadas pela SCP. O Block Public Access nas 4 flags é declarado embutido no mesmo recurso (`public_access_block_configuration`), garantindo BPA no momento da criação, sem chamadas separadas.
 
 **Alternativas consideradas:**
-- `aws_s3_bucket` nativo (provider `hashicorp/aws 5.31.0`): inviável — falha com `AccessDenied` na leitura de metadados mesmo com LabRole.
+- `aws_s3_bucket` nativo (provider `hashicorp/aws 5.31.0`): a documentação pública e a literatura relatam o bloqueio por SCP (`AccessDenied` na leitura de metadados). **Não foi testado no Lab**, então não afirmo que falha aqui.
 - CLI + `terraform import`: contorna a criação pelo Terraform, mas quebra o princípio de recriabilidade (apply do zero deveria criar o bucket automaticamente).
 - Módulo community `terraform-aws-modules/s3-bucket`: encapsula o `aws_s3_bucket` nativo internamente, herda o mesmo problema de SCP.
 
-**Por que a escolha:** é a única alternativa recriável pelo Terraform no ambiente do Lab sem modificar permissões IAM. O `terraform plan` ainda **não foi executado com credenciais** do Lab, então não há verificação da saída do `plan` nem do `apply`; a expectativa vem da documentação do provider `awscc` e de relatos públicos citados em `nuvem.md`, e `fmt`/`validate` são as únicas checagens feitas até agora. O provider `awscc 1.9.0` é fixado no lockfile (`.terraform.lock.hcl`), garantindo reprodução exata em qualquer máquina.
+**Por que a escolha:** é a alternativa recriável pelo Terraform no ambiente do Lab sem modificar permissões IAM. **Medido no Lab: `awscc_s3_bucket` criado em 27 s** (a SCP não bloqueou o awscc). O `terraform plan` listou 4 recursos a criar e 0 `aws_iam_*`; a cada `plan` o bucket aparece como "updated in-place" sem mudança de código (drift cosmético do provider, causa não investigada, sem efeito no resultado). O provider `awscc 1.9.0` é fixado no lockfile (`.terraform.lock.hcl`), garantindo reprodução exata em qualquer máquina.
 
-**Limitações e riscos:** o provider `awscc` adiciona ~30 s ao `terraform init` (download do binário ~90 MB adicional). A CloudControl API pode ter latência de criação maior que a API nativa do S3; essa latência **não foi medida** (nenhum `apply` foi executado). Algumas propriedades avançadas do bucket (lifecycle nativo, replication) têm schema diferente no CloudFormation e exigiriam adaptação se forem necessárias.
+**Limitações e riscos:** o provider `awscc` adiciona ~30 s ao `terraform init` (download do binário ~90 MB adicional). A CloudControl API pode ter latência de criação maior que a API nativa do S3; no Lab a criação levou 27 s, sem comparação com a API nativa. Algumas propriedades avançadas do bucket (lifecycle nativo, replication) têm schema diferente no CloudFormation e exigiriam adaptação se forem necessárias.
 
 **O que mudaria em outro cenário:** em uma conta AWS sem SCP restritiva, `aws_s3_bucket` nativo seria preferido por ter suporte mais amplo na comunidade e documentação consolidada. Se o volume de buckets por pipeline crescesse para dezenas, avaliar módulo oficial com suporte a `awscc`.
 
@@ -202,7 +203,7 @@ Uma entrada para cada decisão abaixo, com os mesmos campos:
 - Validação por schema Parquet (cast forçado): converte silenciosamente valores inválidos para nulo sem registrar o motivo, perdendo rastreabilidade do defeito original.
 - Validação por SQL no Athena (após gravação): menos expressiva para duplicatas dentro de um lote ainda não persistido; exigiria um ciclo adicional de leitura e regravação.
 
-**Por que a escolha:** a ordem R1→R5 por gravidade garante que o motivo registrado na quarentena seja o mais fundamental (tipagem antes de domínio, pois um campo com tipo errado nem deveria ser comparado a um domínio de string). Na amostra de 60 eventos com seed 42 gerada deterministicamente por `gerar_dados.py`, **0 registros foram rejeitados** — confirmando que os dados de geração são limpos por construção. Também rodei o job local (container `bigdata`, sem rede) sobre uma fatia de 50.000 eventos gerada com `gerar_dados.py --modo escala --seed 42 --volume 50000`: `lidos=50000 aprovados=50000 rejeitados=0`, cerca de 48 s de relógio no total, incluindo a partida do container e da JVM. A taxa de rejeição **não foi medida** sobre os 5M eventos (o job não rodou na escala completa). A expectativa é ~0% porque os dados são sintéticos e limpos, mas isso é extrapolação das duas medições acima, não resultado.
+**Por que a escolha:** a ordem R1→R5 por gravidade garante que o motivo registrado na quarentena seja o mais fundamental (tipagem antes de domínio, pois um campo com tipo errado nem deveria ser comparado a um domínio de string). Na amostra de 60 eventos com seed 42 gerada deterministicamente por `gerar_dados.py`, **0 registros foram rejeitados** — confirmando que os dados de geração são limpos por construção. Também rodei o job local (container `bigdata`, sem rede) sobre uma fatia de 50.000 eventos gerada com `gerar_dados.py --modo escala --seed 42 --volume 50000`: `lidos=50000 aprovados=50000 rejeitados=0`, cerca de 48 s de relógio no total, incluindo a partida do container e da JVM. No Lab, o job rodou sobre os 5.000.000 de eventos e **mediu** `lidos=5000000 aprovados=5000000 rejeitados=0` (dados sintéticos limpos); a quarentena tem 1 arquivo de 900 B, sem registros. Na fatia de 50.000 eventos no Lab o resultado também foi 0 rejeitados.
 
 **Limitações e riscos:** a deduplicação de `event_id` (R3) é por lote, não global — um `event_id` que apareça em lotes distintos não é detectado como duplicata. Se o job for reexecutado sobre o mesmo raw sem limpeza da silver, registros duplicados aparecerão na silver (a invariante vale dentro do lote, não entre execuções).
 
@@ -232,7 +233,7 @@ Uma entrada para cada decisão abaixo, com os mesmos campos:
 
 ### Nuvem (e) — Tipo e número de workers do Glue Job
 
-**Problema:** dimensionar o Glue Job para processar 653,95 MB de JSONL (5.000.000 de eventos com seed 42) com JOIN em 250.000 produtos, mantendo o tempo de execução abaixo do timeout de 60 minutos e o custo por run controlado.
+**Problema:** dimensionar o Glue Job para processar 653,95 MB de JSONL (5.000.000 de eventos com seed 42) com JOIN em 250.000 produtos, mantendo o tempo de execução abaixo do timeout de 60 minutos e o custo por run controlado (medido: 239 s, centavos de dólar).
 
 **Escolha:** 2 workers `G.1X` (1 DPU cada = 4 vCPU / 16 GB RAM), Glue 4.0, `number_of_workers = 2` declarado em `glue.tf`.
 
@@ -241,11 +242,10 @@ Uma entrada para cada decisão abaixo, com os mesmos campos:
 - 4 workers `G.1X`: superdimensionado para ~654 MB; o custo dobra ($1,76/h vs. $0,88/h) sem redução proporcional de tempo para dados nessa escala (o gargalo passa a ser I/O no S3, não CPU/memória).
 - 2 workers `G.2.X` (2 DPU cada = 8 vCPU / 32 GB): memória extra (32 GB por worker) desnecessária para dados tabulares simples sem operações de ML ou UDF pesada; custo idêntico a 4 × G.1X ($0,88/h por worker × 2 = $1,76/h).
 
-**Por que a escolha:** custo de 2 × G.1X = **$0,88/h** vs. 4 × G.1X = **$1,76/h** — metade do custo para o mesmo volume. Para ~654 MB de JSONL, a estimativa é de **5–12 minutos de execução**, resultando em custo por run de ~$0,07–$0,18 (2 DPU × $0,44/DPU-h × (5–12)/60 h). O mínimo de faturamento do Glue é 1 minuto, tornando runs curtos eficientes. O valor observado será medido no Lab e registrado em `nuvem.md` (seção 2.1).
-
+**Por que a escolha:** custo de 2 × G.1X = **$0,88/h** vs. 4 × G.1X = **$1,76/h**. Medido no Lab (Glue 4.0, 2 × G.1X): a fatia de 50.000 eventos levou 87 s (174 DPU-s) e o run de 5.000.000 de eventos levou **239 s (478 DPU-s, 0,1328 DPU-h, ≈ US$ 0,058 a US$ 0,44/DPU-h)**, ambos `SUCCEEDED` na primeira execução, sem retentativas. Portanto 2 × G.1X foi suficiente para 5M de eventos, sem falha nem retentativa. O spill em disco não foi inspecionado nas métricas. **Não testamos outras configurações** (1 worker, 4 workers, G.2X), então não há medição comparativa: as descrições acima dessas alternativas são raciocínio, não resultado. Com 100x mais dados, o tempo subiu 2,75x (87 s para 239 s).
 **Limitações e riscos:** se o volume crescer para >5 GB (ex.: 50M eventos), 2 workers `G.1X` podem causar spill para disco no shuffle, aumentando o tempo de execução de forma não linear. O parâmetro `--TempDir` aponta para `s3://<bucket>/temp/` para acomodar spill sem falha, mas S3 como TempDir aumenta a latência do spill.
 
-**O que mudaria em outro cenário:** para volumes acima de 5 GB ou se o job incluísse window functions sobre toda a partição temporal, aumentar para 4 workers `G.1X` ou migrar para `G.2.X` conforme a medição real de DPU-horas no Lab indicar.
+**O que mudaria em outro cenário:** para volumes acima de 5 GB ou se o job incluísse window functions sobre toda a partição temporal, aumentar para 4 workers `G.1X` ou migrar para `G.2.X` conforme a medição de DPU-horas indicar; a única medição disponível é a de 2 × G.1X (478 DPU-s para 5M de eventos).
 
 ---
 
@@ -261,8 +261,22 @@ Uma entrada para cada decisão abaixo, com os mesmos campos:
 - Particionar por `user_id`: só há 50 valores distintos e eles não filtram nada útil (`docs/fundamentos.md`).
 - CSV ou ORC: não adicionam um ponto de comparação novo frente a Parquet e JSON.
 
-**Por que a escolha:** a mesma tabela em formatos diferentes isola o efeito da organização física. Há um número medido localmente que sustenta a expectativa: `events.jsonl` tem 653.947.457 B e `events.parquet` 88.591.951 B, razão de **7,38x** (`docs/fundamentos.md`). Parquet é colunar, então a consulta de teste lê só as colunas `event_type` e `price`, uma fração dos 88,59 MB, enquanto o JSON obriga o Athena a ler os 653,95 MB inteiros. No layout (B) a poda de partição lê apenas o diretório `event_type=purchase` (500.338 dos 5.000.000 eventos, cerca de 10%). Esses são argumentos físicos; os valores de `DataScannedInBytes` e o tempo no Athena continuam **[MEDIR NO LAB]**.
+**Por que a escolha:** a mesma tabela em formatos diferentes isola o efeito da organização física. **Medido no Lab** (silver, 5.000.000 de linhas, `SELECT SUM(price) ... WHERE event_type='purchase'`):
 
-**Limitações e riscos:** os 7,38x vêm de arquivos do gerador, não dos CTAS no Athena, que usam compressão e tamanho de arquivo próprios. Com só 3 valores de `event_type`, a partição (B) pode gerar poucos arquivos grandes e o ganho depende da fração de `purchase`. O CTAS em JSON e o particionado gastam leitura da silver e escrita no S3 (custo do próprio experimento). Particionar por `event_type` só ajuda consultas que filtram essa coluna.
+| Org. | Arquivos | Tamanho em S3 (B) | `DataScannedInBytes` | Engine (ms) | Total (ms) |
+|---|---|---|---|---|---|
+| A Parquet sem partição | 1 | 99.034.156 | 11.533.739 | 1.370 | 1.714 |
+| B Parquet por `event_type` | 3 | 99.948.294 | 1.255.614 | 910 | 1.122 |
+| C JSON em linhas (`.gz`) | 1 | 89.537.140 | 89.537.136 | 15.852 | 16.050 |
 
+Razões de bytes escaneados: C/A = 7,76x; A/B = 9,19x; C/B = 71,3x. Razões de tempo total: C/A = 9,4x; A/B = 1,5x. A poda de partição em B leu só a partição `purchase` (cerca de 10% das linhas) e só a coluna `price`. A US$ 5/TB com mínimo de 10 MB por consulta, A cobraria 11,53 MB, B o mínimo de 10 MB (escaneou 1,26 MB) e C 89,5 MB: centavos ou menos; a diferença relevante é proporcional em escala (1 TB). **Atenção:** o CTAS do Athena grava JSON com GZIP por padrão, então C é um único arquivo `.gz` não divisível, lido em 1 thread; isso não é "JSON puro" (o `events.jsonl` local tem 653.947.457 B sem compressão).
+**Limitações e riscos:** C mede JSON comprimido e não divisível, então a razão C/A não vale para JSON puro nem para JSON dividido em vários arquivos (não medido). Com só 3 valores de `event_type`, a partição (B) gera poucos arquivos e só ajuda consultas que filtram essa coluna; B ficou um pouco maior em S3 que A (causa não investigada). O experimento mediu uma única consulta por organização, sem repetições. O CTAS em JSON e o particionado gastam leitura da silver e escrita no S3 (custo do próprio experimento).
 **O que mudaria em outro cenário:** com consultas sobre janela temporal, a partição seria por data (mensal ou anual para este volume, como em `docs/fundamentos.md`) em vez de `event_type`. Se a gold crescesse a ponto de passar dos 10 MB mínimos, a comparação poderia ser repetida nela.
+
+---
+
+### Nuvem (g) — Crawler com dois alvos S3 em vez de um
+**Problema:** o crawler precisa catalogar as duas tabelas gold (`receita_por_categoria` e `metricas_por_event_type`) como tabelas separadas.
+**Escolha:** dois `s3_target` (`gold/receita_por_categoria/` e `gold/metricas_por_event_type/`), sem política de agrupamento. No Lab o crawler criou 2 tabelas (`TablesCreated=2`), duração 55,6 s no último run (mediana 46,5 s). O prefixo `gold/` também precisa existir antes do crawler (o `apply` falhou com `Unable to validate s3 target ... Not Found (404)`), por isso há um `aws_s3_object` `gold/` em `glue.tf`.
+**Alternativa:** um único alvo `s3://<bucket>/gold/` com `TableGroupingPolicy=CombineCompatibleSchemas`. Foi **medido e falhou**: o crawler criou uma só tabela `gold`, misturando as colunas das duas (mais `partition_0`), e as consultas deram `TABLE_NOT_FOUND`. A tabela errada foi apagada com `aws glue delete-table`.
+**Limitações e riscos:** cada nova tabela gold exige um novo `s3_target`. O `crawl_and_query.sh` falha com `exit 1` se alguma das duas tabelas não estiver no Catalog.

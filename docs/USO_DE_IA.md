@@ -8,7 +8,7 @@ Este relatório descreve o uso de IA neste repositório. Foi escrito pela própr
 - O aluno definiu o objetivo, pediu que se avançasse etapa por etapa, aprovou os passos, informou o RA e declarou ter autorização para usar IA.
 - O enunciado original (commit `d4f2b32`) só permite IA como tutor e proíbe pedir que ela gere os entregáveis. O que a IA fez neste repositório é o oposto disso. Só a autorização que o aluno declara, e que ainda não está comprovada (seção 6), poderia justificar.
 - A IA não viu o texto da regra do enunciado nem o `AGENTS.md` antes de começar. Ambos foram removidos do repositório antes do trabalho (seção 6).
-- A execução na AWS (Learner Lab) não foi feita.
+- A sessão do Learner Lab de 2026-12-07 (início por volta das 22:30; o pipeline completo levou cerca de 35 minutos) foi **operada pela IA** com as credenciais temporárias do aluno, lidas de `~/.aws`. O aluno colou as credenciais num arquivo local; elas não passaram pelo chat. A IA rodou `terraform` e a `aws` CLI nessa sessão (apply, ingestão, Glue Job, crawler, Athena, experimento de organização física). Os prints de evidência são do aluno. O `destroy` ainda não foi executado.
 
 ## 2. Ferramenta e modo de uso
 
@@ -41,12 +41,12 @@ Os únicos testes versionados são `tests/test_nosql_roundtrip.py` e `tests/aws_
 
 | Parte | Quem produziu | Como foi verificado | O que NÃO foi verificado |
 |---|---|---|---|
-| Terraform `aws-lab/infra/` (`21425f3`) | IA | Execução de comandos terraform pelos subagentes. `[ALUNO: confirmar quais (validate/plan).]` | `apply` na AWS. Nada foi criado na nuvem. |
-| Job PySpark `aws-lab/job/` e `REGRAS_SILVER.md` (`a219163`) | IA | Testes em `tests/aws_lab/` (`f2b3566`). | Execução no AWS Glue. |
-| Scripts `aws-lab/scripts/` e `evidencias/README.md` (`55655c3`) | IA | Leitura e execução local de `run_local.sh`. `[ALUNO: confirmar.]` | Os demais scripts (`ingest_raw`, `run_glue`, `crawl_and_query`, `destroy`) dependem da AWS e não foram executados. |
-| `aws-lab/nuvem.md` (`2f0fb88`) | IA | Leitura. | Os preços vieram de pesquisa feita pela IA e podem estar desatualizados. A seção de IAM mínimo não foi testada em conta real. |
+| Terraform `aws-lab/infra/` (`21425f3`) | IA | `fmt`, `validate`, `plan` (4 recursos, 0 `aws_iam_*`) e `apply` no Lab em 2026-12-07, rodados pela IA com as credenciais do aluno (ver seção 1). | `destroy`. O `apply` revelou duas falhas, corrigidas depois (`nuvem.md` §5.5 e §5.6). |
+| Job PySpark `aws-lab/job/` e `REGRAS_SILVER.md` (`a219163`) | IA | Testes em `tests/aws_lab/` (`f2b3566`) e execução no Glue em 2026-12-07: 50.000 eventos em 87 s e 5.000.000 em 239 s, ambos `SUCCEEDED`. | Outras configurações de workers. |
+| Scripts `aws-lab/scripts/` e `evidencias/README.md` (`55655c3`) | IA | Leitura e execução local de `run_local.sh`. `[ALUNO: confirmar.]` | `ingest_raw`, `run_glue`, `crawl_and_query` e `compare_physical` foram executados no Lab pela IA. `destroy.sh` não foi executado. |
+| `aws-lab/nuvem.md` (`2f0fb88`) | IA | Leitura. | Os preços vieram de pesquisa feita pela IA e podem estar desatualizados. A seção de IAM mínimo não foi testada em conta real. Os números de execução e do experimento foram medidos no Lab; a extrapolação para 1 TB é linear e não foi validada. |
 
-A pasta `aws-lab/evidencias/` só tem o checklist (`README.md`). Não existe evidência de execução na AWS.
+A pasta `aws-lab/evidencias/` tem o checklist (`README.md`). Os prints (PNG) são do aluno; `[ALUNO: confirmar quando estiverem salvos na pasta.]`
 
 ### C. Documentos
 

@@ -41,11 +41,11 @@ Cada objetivo tem uma meta verificável. A coluna "Situação" reflete o que pos
 | O2 | Respeitar o formato de saída do enunciado | Cabeçalhos exatos, ordenação definida, 2 casas decimais em 100% dos valores monetários e percentuais, saída em arquivo único (zero diretórios `part-*`) | Pendente de checagem final (etapa 8 do roteiro) |
 | O3 | Garantir o round-trip do catálogo | `parse(print(parse(x))) == parse(x)` verificado por teste com Hypothesis | Teste em `tests/test_nosql_roundtrip.py` (commit `d973b3d`). Não reexecutado agora. |
 | O4 | Subir a API local | `/health` responde em até 30 s; 5 endpoints do contrato; 404 e 405 com `{"erro": ...}` | Implementada (`767ac60`). Falta `docs/api.md` e teste de API próprio. |
-| O5 | Terraform válido para o Learner Lab | `terraform fmt -check` e `validate` sem erro; `plan` sem erro; 0 recursos `aws_iam_*`; providers `aws` 5.31.0 e `awscc` 1.9.0; 3 ou mais `output`s | Código em `aws-lab/infra/`. `fmt/validate/plan` não foram reexecutados por mim agora. |
+| O5 | Terraform válido para o Learner Lab | `terraform fmt -check` e `validate` sem erro; `plan` sem erro; 0 recursos `aws_iam_*`; providers `aws` 5.31.0 e `awscc` 1.9.0; 3 ou mais `output`s | Código em `aws-lab/infra/`. `fmt` e `validate` rodados; `plan` rodado no Lab em 2026-12-07: 4 recursos a criar, 0 `aws_iam_*`. O `apply` criou o bucket awscc em 27 s, após duas correções (`nuvem.md` §5.5 e §5.6). |
 | O6 | Job ETL com regras de qualidade | Invariante `lidos = aprovados + rejeitados` por lote; 5 regras (R1 a R5) com motivo na quarentena; 2 tabelas gold (`receita_por_categoria`, `metricas_por_event_type`) | Implementado em `aws-lab/job/`, com testes em `tests/aws_lab/` (propriedades P1 a P4 e smoke). |
-| O7 | Rodar o job localmente | Execução sobre volume pequeno, com `receita_por_categoria` igual à saída do estágio `sql` | Script `aws-lab/scripts/run_local.sh` existe. **Resultado da comparação não registrado ainda.** |
-| O8 | Executar na AWS (Learner Lab) | Glue Job em `SUCCEEDED`; crawler concluído; consulta Athena na gold com resultado não vazio; `terraform destroy` ao fim de cada sessão; 6 evidências com data e hora | **Não feito.** Nenhuma sessão do Lab foi executada até agora. |
-| O9 | Estimar o custo para 1 TB por base | Conta com preço unitário, fonte, data e premissas, em `aws-lab/nuvem.md` | Estimativa teórica escrita. Os campos "MEDIR NO LAB" continuam vazios. |
+| O7 | Rodar o job localmente | Execução sobre volume pequeno, com `receita_por_categoria` igual à saída do estágio `sql` | Script `aws-lab/scripts/run_local.sh` existe. **Resultado da comparação local não registrado aqui.** Na AWS, a receita por categoria do Athena casou com a saída do estágio `sql` local na escala (diferença máxima 0,0000). |
+| O8 | Executar na AWS (Learner Lab) | Glue Job em `SUCCEEDED`; crawler concluído; consulta Athena na gold com resultado não vazio; `terraform destroy` ao fim de cada sessão; 6 evidências com data e hora | **Parcial.** Em 2026-12-07 o Glue Job rodou com `SUCCEEDED` sobre 5.000.000 de eventos (239 s) e o Athena foi verificado na gold (Q3 = 127.579.287,65). **Faltam** as 6 evidências em print (do aluno) e o `destroy`. |
+| O9 | Estimar o custo para 1 TB por base | Conta com preço unitário, fonte, data e premissas, em `aws-lab/nuvem.md` | Estimativa teórica escrita, com o job medido no Lab (239 s, 478 DPU-s para 5M) e extrapolação linear para 1 TB, não validada. Continuam em "MEDIR NO LAB": destroy e custo real do Athena no console de billing. |
 | O10 | Documentação | Documentos exigidos pelo enunciado presentes (ver cronograma) | Parcial: ver "Cronograma" para a lista do que falta. |
 
 ## Dados e fontes
@@ -62,7 +62,7 @@ Todos os dados vêm do gerador determinístico `gerar_dados.py` (seed 42). Ele �
 
 Observações:
 
-- Os tamanhos da amostra foram medidos com `wc -c` em 2026-12-07. O dataset em escala foi gerado e medido localmente (valores na tabela acima e em `docs/fundamentos.md`). Ele ainda **não foi enviado ao S3**: nenhuma sessão do Lab foi executada.
+- Os tamanhos da amostra foram medidos com `wc -c` em 2026-12-07. O dataset em escala foi gerado e medido localmente (valores na tabela acima e em `docs/fundamentos.md`). Foi enviado ao S3 em 2026-12-07 (4 objetos, 887.662.819 B).
 - O dataset em escala fica em `aws-lab/data/escala/` e é ignorado pelo git.
 - Riscos de privacidade (`user_id` como identificador de comportamento de compra) estão tratados em `docs/fundamentos.md`.
 
@@ -115,13 +115,13 @@ Arquivo-fonte editável: [`img/arquitetura.py`](img/arquitetura.py). Rode `pytho
 
 | # | Risco | Efeito | Mitigação adotada ou prevista | Situação |
 |---|---|---|---|---|
-| R1 | Sessão do Learner Lab de cerca de 4 horas e credenciais temporárias | Perder o apply no meio da etapa | Scripts de sessão (`ingest_raw.sh`, `run_glue.sh`, `crawl_and_query.sh`, `destroy.sh`), `terraform destroy` ao fim de cada sessão e volume pequeno antes do completo | Mitigação escrita. **Nunca testada na AWS.** |
-| R2 | SCP do Lab bloqueia `aws_s3_bucket` | `apply` falha | Uso de `awscc_s3_bucket` (ver "Revisão do desenho") | Decisão tomada. Não verificada no Lab. |
+| R1 | Sessão do Learner Lab de cerca de 4 horas e credenciais temporárias | Perder o apply no meio da etapa | Scripts de sessão (`ingest_raw.sh`, `run_glue.sh`, `crawl_and_query.sh`, `destroy.sh`), `terraform destroy` ao fim de cada sessão e volume pequeno antes do completo | Mitigação testada em 2026-12-07: o pipeline completo levou cerca de 35 minutos, bem abaixo das 4 h. O `destroy.sh` ainda não foi executado. |
+| R2 | SCP do Lab bloqueia `aws_s3_bucket` | `apply` falha | Uso de `awscc_s3_bucket` (ver "Revisão do desenho") | Medido: `awscc_s3_bucket` criado em 27 s. O `aws_s3_bucket` nativo não foi testado no Lab. |
 | R3 | Sem criação de IAM no Lab | Job e crawler sem papel | LabRole referenciada por ARN (`var.arn_labrole`), zero `aws_iam_*` | Decidido no código. |
 | R4 | Imagem Docker não constrói ou ambiente difere do pedido | Estágios não executam e não pontuam | Versões fixadas. A base foi trocada para `bookworm` (ver revisão). | Corrigido no `Dockerfile`. **Não reconstruí a imagem agora.** |
 | R5 | Spark offline no container sem DNS | Spark falha ao resolver o IP local | `SPARK_LOCAL_IP=127.0.0.1` e `SPARK_MASTER_HOST=127.0.0.1` no `Dockerfile` | Configurado. |
 | R6 | Saída do Spark em diretórios `part-*` | Arquivo de saída não encontrado | Consolidar em arquivo único antes de terminar cada estágio | Sujeito à checagem final (O2). |
-| R7 | Custo teórico do 1 TB divergir do real | Estimativa sem medição | Premissas declaradas em `nuvem.md`. Medir tempo e DPU-hora no Lab. | Campos "MEDIR NO LAB" abertos. |
+| R7 | Custo teórico do 1 TB divergir do real | Estimativa sem medição | Premissas declaradas em `nuvem.md`. Medir tempo e DPU-hora no Lab. | Job medido (239 s, 478 DPU-s); 1 TB segue como extrapolação linear. Abertos: destroy e custo real do Athena. |
 | R8 | Documentos incompletos ao fim do prazo | Perda de nota na Parte C | Cronograma abaixo, com a lista do que falta | Em aberto. |
 | R9 | Credenciais ou estado do Terraform versionados por engano | Vazamento | `.gitignore` cobre `*.tfvars`, `*.tfstate`, `.terraform/` e `.env`. O `aws-lab/.gitignore` do enunciado também protege. | Mitigado. |
 | R10 | Documentação inconsistente com o código | Avaliador vê dois valores | O código usa `G.1X` e `number_of_workers = 2`. | **Corrigida:** `nuvem.md` e `DECISOES.md` agora escrevem `G.1X`. |
@@ -149,6 +149,7 @@ As datas vêm de `git log` e são as reais. Todos os horários estão em -0300.
 | 2026-12-07 20:08 | `767ac60` | Estágio `api` (FastAPI) |
 | 2026-12-07 20:08 | `eb9d941` | `run.sh` liga os 11 estágios, `Dockerfile` com fastapi e uvicorn |
 | 2026-12-07 ~20:15 | (este commit) | `docs/planejamento.md` e `docs/img/arquitetura.*` |
+| 2026-12-07 ~22:30 em diante | (sem commit) | Sessão do Learner Lab, cerca de 35 minutos de relógio: `plan` e `apply`, ingestão de 887.662.819 B, Glue Job (50k em 87 s; 5M em 239 s), crawler (2 tabelas após correção), consultas Athena e experimento de organização física. Correções de `glue.tf`, `crawl_and_query.sh` e `destroy.sh`, e preenchimento de `nuvem.md` |
 
 Os commits de 19:32 e de 20:08 foram feitos em lote, com o mesmo horário dentro de cada grupo. O histórico mostra a ordem lógica do trabalho, mas **não** mostra um desenvolvimento espalhado por dias.
 
@@ -158,7 +159,6 @@ Os commits de 19:32 e de 20:08 foram feitos em lote, com o mesmo horário dentro
 |---|---|
 | Reexecutar os 11 estágios no container construído a partir do `Dockerfile` e conferir cabeçalhos, ordenação e casas decimais | Etapa 8 do roteiro |
 | Rodar o job localmente e comparar `receita_por_categoria` com a saída do `sql` | O7 |
-| Rodar `terraform fmt -check`, `validate` e `plan` e registrar o resultado | O5 |
 | Escrever `docs/fundamentos.md` (inclui a conta do HDFS e riscos de privacidade) | Enunciado |
 | Escrever `docs/modelo-dimensional.md` e `.sql` | Enunciado |
 | Escrever `docs/visualizacao.md` e gerar 2 gráficos PNG em `docs/img/` | Enunciado |
@@ -166,9 +166,9 @@ Os commits de 19:32 e de 20:08 foram feitos em lote, com o mesmo horário dentro
 | Escrever `docs/api.md` e testes da API | O4 |
 | Preencher `docs/DECISOES.md` para os 11 estágios (hoje só a nuvem está preenchida) | Enunciado |
 | Escrever `docs/USO_DE_IA.md` e `docs/ia/` | Enunciado |
-| **Sessão no Learner Lab**: `sts get-caller-identity`, `apply`, envio ao S3, Glue em `SUCCEEDED`, crawler, consulta Athena, `destroy`, com 6 evidências | O8 |
-| Medir tempo, DPU-hora e volume escaneado no Lab e preencher os campos "MEDIR NO LAB" | R7 |
-| Rodar `compare_physical.sh` (três organizações físicas da silver no Athena, seção 3 de `nuvem.md`) e preencher os campos "MEDIR NO LAB" | Enunciado |
+| Capturar os 6 prints de evidência (o do `apply` deve ser de um re-apply idempotente, declarado em `nuvem.md`) | O8 |
+| Executar `destroy.sh` e medir o resultado (antes de fechar a sessão do Lab) | O8 |
+| Registrar o custo real do Athena no console de billing | R7 |
 | Entrega: PR somente com `entrega/<RA>.md` | Seção 6 do enunciado |
 
 ## Revisão do desenho: o que mudou em relação ao planejado e por quê
@@ -177,7 +177,7 @@ Os commits de 19:32 e de 20:08 foram feitos em lote, com o mesmo horário dentro
 
 | Tema | Planejado | Como ficou | Por quê |
 |---|---|---|---|
-| Recurso do bucket S3 | O roteiro deixou a alternativa em aberto ("investigar") e o design previa o bucket como recurso do provider `aws` | `awscc_s3_bucket` (provider `awscc` 1.9.0), com Block Public Access embutido. O provider `aws` continua fixado em 5.31.0 para o resto. | A SCP do Learner Lab nega chamadas de metadados do S3 que o `aws_s3_bucket` faz no `create` e no `read` (por exemplo `GetAccelerateConfiguration`), segundo `docs/DECISOES.md` e `nuvem.md`. O `awscc` cria o bucket pela API CloudControl. Isso foi decidido a partir da documentação e de discussões públicas citadas em `nuvem.md`; **não foi comprovado no Lab**. |
+| Recurso do bucket S3 | O roteiro deixou a alternativa em aberto ("investigar") e o design previa o bucket como recurso do provider `aws` | `awscc_s3_bucket` (provider `awscc` 1.9.0), com Block Public Access embutido. O provider `aws` continua fixado em 5.31.0 para o resto. | A SCP do Learner Lab nega chamadas de metadados do S3 que o `aws_s3_bucket` faz no `create` e no `read` (por exemplo `GetAccelerateConfiguration`), segundo `docs/DECISOES.md` e `nuvem.md`. O `awscc` cria o bucket pela API CloudControl. Isso foi decidido a partir da documentação e de discussões públicas citadas em `nuvem.md`; o bloqueio do `aws_s3_bucket` **não foi testado no Lab**; já o `awscc_s3_bucket` foi criado no Lab em 27 s. |
 | Tipo de worker do Glue | `G.1.X` no `design.md` e nas tasks | `worker_type = "G.1X"` em `aws-lab/infra/glue.tf` | `G.1.X` não é um valor aceito pelo Glue. O nome correto é `G.1X`. O código e a documentação (`nuvem.md`, `DECISOES.md`) usam `G.1X` (R10, corrigida). |
 | Imagem base do Docker | Roteiro: `python:3.10-slim` | `python:3.10-slim-bookworm` | Segundo o comentário no `Dockerfile`, a tag `slim` atual passou a apontar para Debian trixie, que removeu o `openjdk-17` dos repositórios. Fixar `bookworm` mantém o JDK 17 exigido. |
 | Dependências da API | Roteiro cita FastAPI e uvicorn, mas o `requirements.txt` do enunciado não os inclui | `pip install fastapi==0.110.0 uvicorn==0.29.0` no `Dockerfile`, com versões fixas | Sem isso o estágio `api` não executaria no container. O comentário no `Dockerfile` já indica que a escolha será justificada em `DECISOES.md`. |

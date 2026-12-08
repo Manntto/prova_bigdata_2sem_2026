@@ -4,8 +4,10 @@
 > Cobre: reprodução passo a passo, dimensionamento e custo estimado,
 > comparação de organizações físicas no Athena, IAM de menor privilégio
 > e contornos do Learner Lab.
-> Marcadores **[MEDIR NO LAB]** indicam valores que dependem de execução
-> real no Learner Lab e devem ser preenchidos após a sessão.
+> Os números marcados como "medido" vêm da sessão do Learner Lab de
+> 2026-12-07 (us-east-1, identidade voclabs, bucket
+> `bigdata-prova-1120245-2026`). Marcadores **[MEDIR NO LAB]** indicam o que
+> ainda não foi medido (destroy e custo real do Athena no console de billing).
 
 ---
 
@@ -119,7 +121,14 @@ terraform -chdir=aws-lab/infra plan -var-file=terraform.tfvars
 
 O `plan` deve listar os recursos a criar (`awscc_s3_bucket`,
 `aws_glue_catalog_database`, `aws_glue_job`, `aws_glue_crawler`) e **zero**
-recursos `aws_iam_*`. Confirme antes de aplicar.
+recursos `aws_iam_*`. Confirme antes de aplicar. Medido no Lab: 4 recursos a
+criar, 0 `aws_iam_*` (o `glue.tf` também declara o `aws_s3_object` `gold/`,
+ver §5.5).
+
+> Observação: a cada `terraform plan` o `awscc_s3_bucket` aparece como
+> "updated in-place" mesmo sem mudança de código. Foi observado, sem causa
+> investigada (aparenta ser drift cosmético do provider awscc); não afeta o
+> resultado.
 
 ### 1.7 Aplicar a infraestrutura
 
@@ -129,7 +138,13 @@ terraform -chdir=aws-lab/infra apply -var-file=terraform.tfvars
 
 Confirme digitando `yes` quando solicitado. Ao final, o Terraform exibe
 os outputs (nome do bucket, ARN da LabRole, nome do database).
-Capture o print (evidência `02-apply.png`).
+Capture o print (evidência `02-apply.png`). O `awscc_s3_bucket` foi criado
+em 27 s (medido), ou seja, a SCP não bloqueou o provider awscc (§5.1).
+
+> **Declaração sobre a evidência 02:** o apply real foi rodado numa etapa
+> anterior da sessão. O print `02-apply.png` é de uma nova execução de
+> `terraform -chdir=aws-lab/infra apply` (idempotente: mostra `Apply
+> complete` e os outputs), não do apply que criou os recursos.
 
 ```bash
 # Confirmar que o bucket existe:
@@ -139,18 +154,29 @@ aws s3api head-bucket --bucket <nome-do-bucket-do-output>
 
 ### 1.8 Upload do script do job para o S3
 
-O Glue Job precisa que o script `job.py` esteja no S3 no caminho configurado
-pelo Terraform:
+O Glue só baixa o script principal (`job.py`). Os módulos irmãos
+(`context.py`, `io_paths.py`, `transforms.py`, `validation.py`) são
+empacotados em um zip e carregados via `--extra-py-files` (já configurado
+no `glue.tf`, apontando para `s3://<bucket>/scripts/job_modules.zip`).
+
+Gere o zip e veja os comandos de upload:
+
+```bash
+bash aws-lab/scripts/package_job.sh            # gera /tmp/job_modules.zip
+```
+
+Suba os dois arquivos (comandos impressos pelo script):
 
 ```bash
 aws s3 cp aws-lab/job/job.py s3://<bucket>/scripts/job.py
+aws s3 cp /tmp/job_modules.zip s3://<bucket>/scripts/job_modules.zip
 ```
 
 Confirme o upload:
 
 ```bash
 aws s3 ls s3://<bucket>/scripts/
-# deve listar job.py
+# deve listar job.py e job_modules.zip
 ```
 
 ### 1.9 Ingestão raw
@@ -167,7 +193,11 @@ local de cada um com `wc -c` e a contagem de linhas do `events.jsonl`),
 copia cada arquivo com `aws s3 cp` (se algum falhar, tenta remover os já
 copiados e encerra com erro) e, ao final, confirma que `raw/` tem 4
 objetos. Ele **não compara** o tamanho local com o remoto; essa conferência,
-se desejada, é manual (`aws s3 ls --summarize` contra `wc -c`). Capture o print do `s3 ls --summarize` ao final (evidência
+se desejada, é manual (`aws s3 ls --summarize` contra `wc -c`). Medido no
+Lab: 4 objetos, 887.662.819 B no total (`events.jsonl` 653.947.457;
+`features.parquet` 48.019.826; `products.json` 35.255.819; `reviews.jsonl`
+150.439.717), tamanhos idênticos aos locais, 5.000.000 de eventos; cerca de
+7,5 MiB/s a partir do computador do aluno, ≈ 1 min para o `events.jsonl`. Capture o print do `s3 ls --summarize` ao final (evidência
 `03-s3-raw.png`).
 
 Verificação manual:
@@ -187,6 +217,8 @@ O script dispara o job, faz polling a cada 30 segundos e aguarda o status
 `SUCCEEDED` ou `FAILED` (timeout configurável, padrão 30 minutos). Em caso
 de `FAILED`, captura os logs de erro e exibe a mensagem antes de retornar.
 Capture o print do status `SUCCEEDED` (evidência `04-glue-succeeded.png`).
+Medido: run de 5.000.000 de eventos `SUCCEEDED` em 239 s, na primeira
+execução (sem retentativas); detalhes em §2.1.
 
 ### 1.11 Crawler e consulta Athena
 
@@ -199,7 +231,10 @@ bash aws-lab/scripts/crawl_and_query.sh \
 ```
 
 O script:
-1. Inicia o crawler `mercado-gold-crawler` e aguarda a conclusão.
+1. Inicia o crawler `mercado-gold-crawler` e aguarda a conclusão. Em
+   seguida confere que as tabelas `receita_por_categoria` e
+   `metricas_por_event_type` estão no Catalog; se qualquer uma faltar,
+   imprime ERRO e encerra com `exit 1` (sem rodar as consultas).
 2. Executa a consulta Q1 (receita por categoria) no Athena, database
    `bigdata_db`, com resultados gravados no prefixo `athena-results/`.
 3. Executa também a consulta Q3 (`SELECT SUM(revenue) FROM
@@ -215,10 +250,22 @@ Consulta executada pelo script (também pode ser executada diretamente no
 console Athena):
 
 ```sql
-SELECT category, revenue
+SELECT category, CAST(revenue AS DECIMAL(18,2)) AS revenue
 FROM receita_por_categoria
 ORDER BY category ASC;
 ```
+
+A coluna `revenue` é `double` e o Athena CLI/console a imprime em notação
+científica (ex.: `2.531575977E7`); por isso o `CAST` para decimal.
+
+Medido no Lab (workgroup `primary`): Q1 OK; a tabela gold tem ~1 KB e a
+consulta escaneou 153 bytes em 778 ms (o Athena cobra no mínimo 10 MB por
+consulta). Q3: `SUM(revenue)` = 127.579.287,65, igual ao valor medido
+localmente na escala. Requisito 4.5 (receita por categoria no Athena contra
+a saída do estágio `sql` local, escala): casa 25766547,13; eletronicos
+25745953,17; esporte 25076682,32; livros 25315759,77; moda 25674345,26;
+diferença máxima 0,0000 (limite 0,01). As duas tabelas foram criadas pelo
+crawler (`TablesCreated=2`), duração 55,6 s no último run (mediana 46,5 s).
 
 ### 1.12 Capturar evidências
 
@@ -244,12 +291,15 @@ bash aws-lab/scripts/destroy.sh <bucket>
 ```
 
 O script:
-1. Esvazia o bucket recursivamente: `aws s3 rm s3://<bucket> --recursive`
+1. Esvazia o bucket, incluindo **todas as versões e delete markers** (o
+   bucket tem versionamento; `aws s3 rm --recursive` sozinho não basta, ver
+   §5.7).
 2. Executa `terraform -chdir=aws-lab/infra destroy -var-file=terraform.tfvars`
 3. Verifica que o bucket foi removido: `aws s3api head-bucket` deve retornar
    erro 404.
 
-Capture o print ao final (evidência `06-destroy.png`).
+Capture o print ao final (evidência `06-destroy.png`). O destroy ainda não
+foi executado: **[MEDIR NO LAB]** (tempo e resultado do `destroy.sh`).
 
 > Se a sessão expirar antes do destroy, reexporte as credenciais na sessão
 > seguinte e execute `destroy.sh` antes de qualquer `apply`.
@@ -272,21 +322,22 @@ e um double), cada evento ocupa 130,79 bytes em média no JSONL não
 compactado (medido), totalizando 653.947.457 B (**~654 MB**, medido com `wc -c`, ver
 `docs/fundamentos.md`) para 5M de eventos.
 
-Para um volume dessa ordem (< 1 GB de JSONL):
-- 1 worker `G.1X` seria suficiente para a leitura e validação, mas o job
-  realiza join entre eventos e produtos (250.000 produtos; o Spark escolhe
-  broadcast ou shuffle pelo tamanho estimado, não medido aqui), tornando 2 workers o ponto de partida prudente para evitar
-  spill para disco e manter execução em tempo razoável (meta < 10 min).
-- 4 workers ou `G.2.X` seriam superdimensionados para esse volume e
-  dobrariam o custo de DPU sem redução proporcional de tempo para dados
-  nessa escala.
+Escolha inicial: 2 workers é o mínimo do Glue para `G.1X` com driver mais um
+executor, e o job faz join entre eventos e produtos (250.000 produtos). Com
+a medição, a escolha se confirmou para este volume: o run de 5.000.000 de
+eventos terminou em 239 s na primeira execução, sem retentativa. Spill em
+disco não foi inspecionado nas métricas; o que se sabe é que o job passou
+sem falha. **Não testamos outras configurações** (1 worker, 4 workers,
+`G.2X`), então não há medição comparativa: a tabela abaixo mostra só o
+preço de referência por configuração, e as observações sobre trade-off são
+raciocínio, não resultado medido.
 
-| Configuração | DPUs | Custo/min (Glue 4.0) | Trade-off |
+| Configuração | DPUs | Custo/min (Glue 4.0) | Trade-off (raciocínio, não medido) |
 |---|---|---|---|
-| 1 worker G.1X | 1 | $0,0073/min | Risco de OOM no join/shuffle; não recomendado |
-| **2 workers G.1X** | **2** | **$0,0147/min** | **Equilíbrio custo/resiliência para ~654 MB** |
-| 4 workers G.1X | 4 | $0,0293/min | Superdimensionado; útil somente para >2 GB |
-| 2 workers G.2.X | 4 | $0,0293/min | Memória extra desnecessária para dados tabulares simples |
+| 1 worker G.1X | 1 | $0,0073/min | Não testado; menos memória para o join/shuffle |
+| **2 workers G.1X** | **2** | **$0,0147/min** | **Adotado; medido: 239 s para 5M de eventos** |
+| 4 workers G.1X | 4 | $0,0293/min | Não testado; o dobro do custo por minuto |
+| 2 workers G.2.X | 4 | $0,0293/min | Não testado; mais memória por worker |
 
 Cálculo do custo de referência (2 DPUs × $0,44/DPU-h):
 
@@ -294,22 +345,44 @@ Cálculo do custo de referência (2 DPUs × $0,44/DPU-h):
 2 DPUs × $0.44/DPU-h = $0.88/h = $0.0147/min
 ```
 
-**Medição real:** [MEDIR NO LAB — preencher após execução no Learner Lab]
+**Medição real** (Glue Job `mercado-etl`, G.1X, 2 workers, Glue 4.0, Lab de
+2026-12-07; ambos os runs `SUCCEEDED` na primeira execução):
 
-| Métrica | Valor esperado (estimativa) | Valor observado |
+| Métrica | 50.000 eventos | 5.000.000 eventos |
 |---|---|---|
-| Tempo de execução | 5–12 min para ~654 MB JSONL | [MEDIR NO LAB] |
-| DPU-horas consumidas | 2 DPUs × (~0,15 h) = ~0,3 DPU-h | [MEDIR NO LAB] |
-| Custo do run único | ~$0,13 (estimado) | [MEDIR NO LAB] |
+| Tempo de execução (`ExecutionTime`) | 87 s | 239 s |
+| `DPUSeconds` | 174 | 478 |
+| DPU-horas | 0,0483 | 0,1328 |
+| Custo a US$ 0,44/DPU-h | não calculado | ≈ US$ 0,058 |
+| lidos / aprovados / rejeitados | 50.000 / 50.000 / 0 | 5.000.000 / 5.000.000 / 0 |
+
+Com 100 vezes mais dados (50 mil para 5 milhões), o tempo cresceu 2,75 vezes
+(87 s para 239 s), ou seja, o tempo não escala linearmente nessa faixa. Uma
+parte fixa (inicialização do job) é a explicação provável, mas as medições
+não a separaram. O run completo custa
+centavos. Os dados sintéticos são limpos (0 rejeitados); a quarentena tem 1
+arquivo de 900 B, sem registros. A faixa de 5 a 12 min e o custo de ~US$ 0,13
+estimados antes da execução ficaram acima do medido (239 s ≈ 4 min; ≈ US$
+0,058).
 
 ### 2.2 Estimativa de custo para 1 TB por base
 
-> **Aviso (inconsistência conhecida, não corrigida):** a extrapolação para
-> 1 TB abaixo trata 1 TB de JSONL como "~1.000 MB". 1 TB são cerca de
-> 1.000.000 MB, ou seja, ~1.530 vezes os 654 MB do dataset em escala. Os
-> tempos, DPU-horas e o custo do Glue desta seção subestimam o job em
-> ordens de grandeza e precisam ser recalculados (ou substituídos pela
-> medição do Lab) antes de serem usados.
+> **Aviso (inconsistência conhecida, não corrigida nos itens abaixo):** as
+> premissas e o cálculo do Glue Job nesta seção, escritos antes da medição,
+> tratam 1 TB de JSONL como "~1.000 MB". 1 TB são cerca de 1.000.000 MB, ou
+> seja, ~1.530 vezes os 654 MB do dataset em escala. Esses valores de tempo,
+> DPU-horas e custo do Glue estão subestimados em ordens de grandeza. Use a
+> extrapolação com o fator medido, logo abaixo, no lugar deles.
+
+**Extrapolação com o fator medido (linear, não validada):** o Lab mediu 239 s
+para 654 MB de JSONL (≈ 0,37 s/MB) e 478 DPU-s (≈ 0,73 DPU-s/MB) com 2
+workers G.1X. Aplicando esse fator linearmente a 1 TB de JSONL (≈ 1.000.000
+MB), o `events` levaria da ordem de 365.000 s (≈ 101 h) com a mesma
+configuração, ou ≈ 730.000 DPU-s (≈ 203 DPU-h; ≈ US$ 89 a US$ 0,44/DPU-h). É
+uma extrapolação linear que **não foi validada**: o teste 50k para 5M já
+mostrou que o tempo não é linear em escala pequena, e com 1 TB seria preciso
+mais workers (o que reduz o tempo, não os DPU-s) e haveria efeitos de shuffle
+e de join que não foram medidos. O Glue não foi executado com 1 TB.
 
 **Premissas declaradas:**
 
@@ -426,15 +499,16 @@ O **S3** domina em cenários de armazenamento de longa duração (múltiplos
 meses sem destroy); no modelo de destroy por sessão do Lab, o S3 representa
 custo marginal baixo por ciclo.
 
-**Medições reais (a preencher após execução no Lab):**
+**Medições reais (o que o Lab mediu e o que ficou sem medição):**
 
-| Métrica | Estimativa | Valor observado |
+| Métrica | Estimativa anterior | Valor observado |
 |---|---|---|
-| Tempo de execução do job (1 TB events) | ~20 min | [MEDIR NO LAB] |
-| DPU-horas consumidas (1 run, 1 TB) | ~0,67 DPU-h | [MEDIR NO LAB] |
-| Custo real do job (1 TB) | ~$0,29 | [MEDIR NO LAB] |
-| Volume escaneado por consulta Athena | ~500 MB (estimado) | [MEDIR NO LAB] |
-| Custo real Athena (10 consultas) | ~$0,025 | [MEDIR NO LAB] |
+| Tempo do job com 1 TB de events | ~20 min (subestimado, ver aviso) | não medido; extrapolação linear acima |
+| Tempo do job com 654 MB (5M eventos) | 5–12 min | 239 s (medido) |
+| DPU-horas do run de 5M | ~0,3 DPU-h | 0,1328 DPU-h (478 DPU-s, medido) |
+| Custo do run de 5M | ~$0,13 | ≈ US$ 0,058 (medido em DPU-s, a US$ 0,44/DPU-h) |
+| Volume escaneado por consulta Athena na gold | ~500 MB | 153 bytes na Q1 (medido); cobrança mínima de 10 MB |
+| Custo real do Athena no console de billing | ~$0,025 | **[MEDIR NO LAB]** |
 
 ---
 
@@ -468,7 +542,7 @@ bash aws-lab/scripts/compare_physical.sh <bucket> bigdata_db s3://<bucket>/athen
 O script esvazia `experiencias/cmp_*`, cria as tabelas, imprime o tamanho em
 S3 de cada variante e, para cada uma, `DataScannedInBytes` e tempo
 (`EngineExecutionTimeInMillis` e `TotalExecutionTimeInMillis`, obtidos com
-`aws athena get-query-execution`). Ele nunca foi executado (depende do Lab).
+`aws athena get-query-execution`). Foi executado no Lab em 2026-12-07 (resultados em §3.2).
 
 **DDL da tabela externa** (a coluna `event_time` é `timestamp` porque a silver
 a grava assim; ver `aws-lab/REGRAS_SILVER.md`):
@@ -527,45 +601,60 @@ aws athena get-query-execution --query-execution-id <QID> \
 
 ### 3.2 Resultados
 
+Medidos no Lab (2026-12-07) com `compare_physical.sh`, sobre a mesma tabela
+(silver, 5.000.000 de linhas), consulta `SELECT SUM(price) FROM <tabela>
+WHERE event_type='purchase'`:
+
 | Métrica | A: Parquet sem partição | B: Parquet por `event_type` | C: JSON em linhas |
 |---|---|---|---|
-| Tamanho em S3 | [MEDIR NO LAB] | [MEDIR NO LAB] | [MEDIR NO LAB] |
-| `DataScannedInBytes` | [MEDIR NO LAB] | [MEDIR NO LAB] | [MEDIR NO LAB] |
-| Tempo (`EngineExecutionTimeInMillis`) | [MEDIR NO LAB] | [MEDIR NO LAB] | [MEDIR NO LAB] |
-| Custo a US$ 5/TB (mín. 10 MB por consulta) | [MEDIR NO LAB] | [MEDIR NO LAB] | [MEDIR NO LAB] |
+| Arquivos | 1 | 3 (`event_type=add_to_cart/`, `purchase/`, `view/`) | 1 (`.gz`) |
+| Tamanho em S3 (B) | 99.034.156 | 99.948.294 | 89.537.140 |
+| `DataScannedInBytes` | 11.533.739 | 1.255.614 | 89.537.136 |
+| Tempo (`EngineExecutionTimeInMillis`, ms) | 1.370 | 910 | 15.852 |
+| Tempo total (`TotalExecutionTimeInMillis`, ms) | 1.714 | 1.122 | 16.050 |
+| Custo a US$ 5/TB (mín. 10 MB por consulta) | cobraria 11,53 MB | cobraria o mínimo de 10 MB (escaneou 1,26 MB) | cobraria 89,5 MB |
 
-### 3.3 O que se espera medir e por quê
+Razões de bytes escaneados: C/A = 7,76x; A/B = 9,19x; C/B = 71,3x. Razões de
+tempo total: C/A = 9,4x; A/B = 1,5x. Em todos os casos o custo absoluto é de
+centavos de dólar ou menos; a diferença relevante é a proporção, que em
+escala de 1 TB viraria diferença de dinheiro.
 
-**Medido localmente (não é resultado do Athena):** para os mesmos 5.000.000
-de eventos, `events.jsonl` tem 653.947.457 B e `events.parquet` tem
-88.591.951 B, uma razão de **7,38x** (`docs/fundamentos.md`). É o argumento
-medido a favor do Parquet sobre o JSON. Vale para os arquivos do gerador;
-nos CTAS do Athena o tamanho final pode diferir.
+> **Nota sobre o GZIP:** o CTAS do Athena grava JSON com compressão GZIP por
+> padrão. Por isso C é um **único arquivo `.gz`**, não divisível, com 89,5
+> MB, e foi lido em 1 thread (16 s). Isso **não** é o mesmo que "JSON puro":
+> o `events.jsonl` local tem 653.947.457 B sem compressão. A comparação C
+> contra A e B mede, portanto, JSON comprimido e não divisível contra
+> Parquet, não JSON puro.
 
-**Formato colunar (A e B contra C):** no Parquet os valores de cada coluna
-ficam contíguos. A consulta de teste lê só `event_type` e `price`, então o
-Athena lê esses dois segmentos de coluna, uma fração dos ~88,59 MB. No JSON o
-Athena precisa ler todas as linhas inteiras, ou seja, o volume completo do
-arquivo (~654 MB se estiver sem compressão).
+### 3.3 Explicação dos resultados
 
-**Compressão:** o Parquet comprime por coluna (Snappy no CTAS acima). O
-CTAS com `format = 'JSON'` não define compressão; o Athena pode comprimir a
-saída por padrão. Se o tamanho em S3 da variante C vier bem menor que
-~654 MB, a razão de 7,38x não se aplica diretamente à comparação e isso
-deve ser dito ao reportar o resultado.
+**Formato colunar (C contra A):** C escaneou 89.537.136 B, praticamente o
+arquivo inteiro (89.537.140 B), porque o JSON em linhas obriga a ler e
+descomprimir todas as linhas para chegar a `event_type` e `price`. A
+escaneou 11.533.739 B dos 99.034.156 B da tabela (cerca de 11,6%): o Parquet
+guarda cada coluna em segmentos próprios e a consulta só precisa de duas.
+Daí 7,76x menos bytes, e 9,4x menos tempo total (1,7 s contra 16 s). Parte
+dessa diferença de tempo vem de o `.gz` não ser divisível: o Athena leu o
+arquivo em uma única thread. Com JSON puro e dividido em vários arquivos o
+resultado poderia ser diferente; isso não foi medido.
 
-**Poda de partição (B contra A):** com `WHERE event_type = 'purchase'`, B lê
-só o diretório `event_type=purchase/`, que concentra 500.338 dos 5.000.000
-eventos (cerca de 10%, `docs/fundamentos.md`). A tem de ler os segmentos de
-coluna de todos os eventos e filtrar depois (o Parquet ainda pode pular row
-groups pelas estatísticas, mas com 3 valores bem misturados isso rende
-pouco). Como a coluna de partição não é gravada dentro dos arquivos de B,
-B também escaneia menos bytes por linha lida.
+**Poda de partição (A contra B):** em B, o filtro `event_type = 'purchase'`
+faz o Athena ler só o diretório `event_type=purchase/`, que concentra 500.338
+dos 5.000.000 de eventos (cerca de 10%, `docs/fundamentos.md`), e só a coluna
+`price`. Resultado: 1.255.614 B escaneados, 9,19x menos que A, e tempo total
+de 1.122 ms contra 1.714 ms (1,5x). O ganho de bytes é bem maior que o de
+tempo porque, com esse volume, o tempo fica dominado por custos fixos da
+consulta; a economia de bytes é a que cresce com a escala. B ocupa um pouco
+mais em S3 que A (99.948.294 B contra 99.034.156 B) por ter 3 arquivos e
+metadados próprios; a causa exata dessa diferença não foi investigada. Pelo
+mínimo de 10 MB por consulta, B seria cobrada pelo mínimo, não pelos 1,26 MB.
 
-**Resultado esperado (hipótese a confirmar):** `DataScannedInBytes` de C
-maior que o de A e o de A maior que o de B. Nenhuma razão numérica é
-afirmada aqui além dos 7,38x medidos localmente; os números do Athena ficam
-**[MEDIR NO LAB]**.
+**Argumento medido localmente (não é resultado do Athena):** para os mesmos
+5.000.000 de eventos, `events.jsonl` tem 653.947.457 B e `events.parquet` tem
+88.591.951 B, uma razão de 7,38x (`docs/fundamentos.md`). A razão de bytes
+escaneados C/A no Athena (7,76x) tem ordem de grandeza parecida, mas os dois
+números medem coisas diferentes (C é GZIP, a razão local é JSON sem
+compressão contra Parquet).
 
 ---
 
@@ -761,6 +850,12 @@ criação.
 - O `terraform destroy` remove o bucket corretamente via CloudControl API
   (desde que esvaziado antes pelo `destroy.sh`).
 
+**Confirmação medida no Lab (2026-12-07):** o primeiro `apply` criou o
+`awscc_s3_bucket` em 27 s, ou seja, a SCP não bloqueou o provider awscc, o
+que confirma a decisão de usar awscc. O `aws_s3_bucket` nativo **não foi
+testado no Lab**; o bloqueio dele é o que a documentação pública e a
+literatura relatam (fontes abaixo), não algo que medimos.
+
 Fontes: discussão Kodekloud ["Terraform Error: AccessDenied (SCP) on
 s3:GetAccelerateConfiguration in Lab"](https://kodekloud.com/community/t/492667);
 guia de instrutor [raelga/kubernetes-talks](https://github.com/raelga/kubernetes-talks/blob/main/course/infra/labs/aws/00-terraform-state/instructor-guide.md).
@@ -813,22 +908,66 @@ para contactar a API da AWS e resolver referências de recursos existentes.
 localmente como CI; o `plan` e o `apply` ocorrem apenas em sessão do Lab
 com credenciais exportadas.
 
-**Verificação:** [VERIFICAR NO LAB — confirmar que `terraform plan` retorna
-zero erros com as credenciais da sessão e que o plano lista os recursos
-esperados sem `aws_iam_*`]
+**Verificação (medida no Lab):** `terraform plan` com as credenciais da
+sessão listou 4 recursos a criar e 0 `aws_iam_*`. A cada `plan`, o
+`awscc_s3_bucket` aparece como "updated in-place" sem mudança de código;
+observado, sem causa investigada (aparente drift cosmético do provider
+awscc), sem efeito no resultado.
 
-### 5.5 Outros limites descobertos
+### 5.5 Falha 1 — Glue Crawler exige que o prefixo `gold/` exista
 
-[PREENCHER NO LAB — registrar aqui quaisquer restrições adicionais encontradas
-durante a execução, por exemplo: serviços indisponíveis no Lab (ex.: Kinesis,
-Lake Formation), quotas de DPUs, limites de execuções simultâneas do Glue,
-regiões bloqueadas, permissões específicas negadas além das documentadas
-acima, comportamentos inesperados do CloudControl API para o `awscc_s3_bucket`.]
+- **Restrição:** o `apply` falhou em `aws_glue_crawler` com
+  `InvalidInputException: Unable to validate s3 target s3://<bucket>/gold/
+  because: Not Found (404)`. O Glue valida o alvo na criação e exige que o
+  prefixo já exista; um bucket novo não tem `gold/` antes do job rodar.
+- **Contorno:** `aws_s3_object` `gold/` no Terraform (já em `glue.tf`),
+  criado antes do crawler.
+- **Impacto:** um objeto vazio de marcação de prefixo a mais na infra; nenhum
+  efeito no restante do pipeline.
 
-Formato sugerido para cada limite encontrado:
+### 5.6 Falha 2 — crawler com um alvo juntou as duas tabelas gold em uma
 
-```
-- **Restrição:** <descrição do problema observado>
-  **Contorno:** <solução adotada>
-  **Impacto:** <efeito no design, custo ou operação>
-```
+- **Restrição:** descoberta ao rodar o crawler. Com **um** alvo
+  `s3://<bucket>/gold/` e `TableGroupingPolicy=CombineCompatibleSchemas`, o
+  crawler criou **uma** tabela `gold` misturando as colunas das duas tabelas
+  (mais `partition_0`), e as consultas deram `TABLE_NOT_FOUND` para
+  `receita_por_categoria`.
+- **Contorno:** dois `s3_target` (`gold/receita_por_categoria/` e
+  `gold/metricas_por_event_type/`), sem política de agrupamento (já em
+  `glue.tf`). A tabela errada foi apagada com `aws glue delete-table`; o
+  crawler então criou 2 tabelas (`TablesCreated=2`), duração 55,6 s no
+  último run (mediana 46,5 s).
+- **Impacto:** o `crawl_and_query.sh` agora confere as duas tabelas no
+  Catalog e falha com `exit 1` se faltar alguma, em vez de seguir para
+  consultas que falhariam.
+
+### 5.7 Versionamento do bucket e `destroy.sh`
+
+- **Restrição:** o bucket tem versionamento. `aws s3 rm --recursive` só cria
+  delete markers e deixa as versões antigas; o bucket não esvazia, e a
+  remoção do bucket falharia.
+- **Contorno:** o `destroy.sh` passou a apagar todas as versões e delete
+  markers antes do `terraform destroy`.
+- **Impacto:** passo extra no destroy. O
+  destroy ainda não foi executado no Lab: **[MEDIR NO LAB]**.
+
+### 5.8 Job Glue: módulos irmãos e argumentos
+
+- **Restrição:** o Glue baixa só o `job.py`; o job importa módulos irmãos. E
+  o `getResolvedOptions` só deve pedir os argumentos que o Terraform passa
+  (`JOB_NAME`, `RAW_PREFIX`, `OUTPUT_PREFIX`).
+- **Contorno:** `--extra-py-files` com `job_modules.zip` e a lista de
+  argumentos ajustada. Ambos foram achados por leitura do código e
+  corrigidos **antes** do primeiro run; não houve falha no Lab por isso.
+- **Impacto:** o zip precisa ser regenerado (`package_job.sh`) e enviado a
+  cada mudança nos módulos.
+
+### 5.9 Outros limites e pendências
+
+- Medido no Lab: o pipeline completo (apply, ingestão, job 5M, crawler,
+  Athena, experimento) levou cerca de 35 minutos de relógio, numa sessão
+  iniciada por volta das 22:30, bem abaixo das 4 h do Lab.
+- O `awscc_s3_bucket` aparece como "updated in-place" em todo `plan`
+  (ver §5.4).
+- Custo real do Athena no console de billing: **[MEDIR NO LAB]**.
+- Destroy: **[MEDIR NO LAB]**.
