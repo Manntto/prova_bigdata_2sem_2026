@@ -40,7 +40,7 @@
 | 2 | 6.4(b) — provisionamento | `terraform apply` concluído | `02-apply.png` |
 | 3 | 6.4(c) — ingestão raw em escala | `s3 ls --recursive --summarize` | `03-s3-raw.png` |
 | 4 | 6.4(d) — Glue Job SUCCEEDED | run do job com status SUCCEEDED | `04-glue-succeeded.png` |
-| 5 | 6.4(e) — consulta gold no Athena | SELECT receita por categoria | `05-athena-gold.png` |
+| 5 | 6.4(e) — consulta gold no Athena | SELECT receita por categoria | `05-athena-gold-1.png`, `05-athena-gold-2.png` |
 | 6 | 6.4(f) — destruição | `terraform destroy` concluído | `06-destroy.png` |
 | E | 6.6 — erro em etapa (se ocorrer) | mensagem de erro da etapa | `erro-<etapa>.png` |
 
@@ -148,7 +148,7 @@ Alternativa: console Glue → Jobs → runs do job, com a linha do run exibindo
 **Critério de aceite:** `JobRunState: SUCCEEDED` para o run do job sobre o
 Dataset_Escala.
 
-## 5. Consulta Athena na gold (`05-athena-gold.png`)
+## 5. Consulta Athena na gold (`05-athena-gold-1.png` e `05-athena-gold-2.png`)
 
 **Comando/ação exata** (console Athena, database `bigdata_db`, ou via CLI):
 
@@ -182,7 +182,7 @@ bash aws-lab/scripts/destroy.sh <bucket>
 # bucket tem versionamento) e então roda:
 #   terraform -chdir=aws-lab/infra destroy -var-file=terraform.tfvars
 ```
-O destroy ainda não foi executado no Lab (**[MEDIR NO LAB]**).
+O destroy foi executado em 2026-12-08 (ver "Estado das evidências", no fim deste arquivo).
 
 **O que deve estar visível:**
 
@@ -222,3 +222,21 @@ destruição) e permite reexecutar a etapa na sessão seguinte.
    qualquer chave/token visível.
 3. Confira que data/hora e região continuam legíveis.
 4. Salve em PNG (sem perda) com o nome da tabela acima.
+
+## Estado das evidências
+
+Atualizado em 2026-12-08. Os prints são do aluno e foram conferidos por ele
+quanto à máscara (conta e chaves) e à data/hora. A IA que redigiu este texto
+não consegue ver imagens e não verificou o conteúdo dos arquivos PNG.
+
+| Item | Arquivo salvo | Data | Observação |
+|---|---|---|---|
+| 1. Identidade (STS) | `01-sts.png` | 2026-12-08 | |
+| 2. `terraform apply` | `02-apply.png` | 2026-12-08 | É de um re-apply idempotente, como declarado em `nuvem.md` §1.7. |
+| 3. Dados raw no S3 | `03-s3-raw.png` | 2026-12-08 | |
+| 4. Glue Job `SUCCEEDED` | `04-glue-succeeded.png` | 2026-12-08 | |
+| 5. Consulta Athena na gold | `05-athena-gold-1.png`, `05-athena-gold-2.png` | 2026-12-08 | Dois prints para o mesmo item. |
+| 6. `terraform destroy` | `06-destroy.png` | 2026-12-08 | Destroy executado. Verificado depois, em 2026-12-08 11:28 (-0300), em sessão nova: `head-bucket` 404; job, crawler e database `EntityNotFound`; `aws s3 ls` sem buckets; `terraform state list` vazio. Duração e saída de texto não registradas (só o print). |
+
+Pendência restante: o custo real do Athena no console de billing
+(**[MEDIR NO LAB]**).

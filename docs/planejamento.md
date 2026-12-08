@@ -44,8 +44,8 @@ Cada objetivo tem uma meta verificável. A coluna "Situação" reflete o que pos
 | O5 | Terraform válido para o Learner Lab | `terraform fmt -check` e `validate` sem erro; `plan` sem erro; 0 recursos `aws_iam_*`; providers `aws` 5.31.0 e `awscc` 1.9.0; 3 ou mais `output`s | Código em `aws-lab/infra/`. `fmt` e `validate` rodados; `plan` rodado no Lab em 2026-12-07: 4 recursos a criar, 0 `aws_iam_*`. O `apply` criou o bucket awscc em 27 s, após duas correções (`nuvem.md` §5.5 e §5.6). |
 | O6 | Job ETL com regras de qualidade | Invariante `lidos = aprovados + rejeitados` por lote; 5 regras (R1 a R5) com motivo na quarentena; 2 tabelas gold (`receita_por_categoria`, `metricas_por_event_type`) | Implementado em `aws-lab/job/`, com testes em `tests/aws_lab/` (propriedades P1 a P4 e smoke). |
 | O7 | Rodar o job localmente | Execução sobre volume pequeno, com `receita_por_categoria` igual à saída do estágio `sql` | Script `aws-lab/scripts/run_local.sh` existe. **Resultado da comparação local não registrado aqui.** Na AWS, a receita por categoria do Athena casou com a saída do estágio `sql` local na escala (diferença máxima 0,0000). |
-| O8 | Executar na AWS (Learner Lab) | Glue Job em `SUCCEEDED`; crawler concluído; consulta Athena na gold com resultado não vazio; `terraform destroy` ao fim de cada sessão; 6 evidências com data e hora | **Parcial.** Em 2026-12-07 o Glue Job rodou com `SUCCEEDED` sobre 5.000.000 de eventos (239 s) e o Athena foi verificado na gold (Q3 = 127.579.287,65). **Faltam** as 6 evidências em print (do aluno) e o `destroy`. |
-| O9 | Estimar o custo para 1 TB por base | Conta com preço unitário, fonte, data e premissas, em `aws-lab/nuvem.md` | Estimativa teórica escrita, com o job medido no Lab (239 s, 478 DPU-s para 5M) e extrapolação linear para 1 TB, não validada. Continuam em "MEDIR NO LAB": destroy e custo real do Athena no console de billing. |
+| O8 | Executar na AWS (Learner Lab) | Glue Job em `SUCCEEDED`; crawler concluído; consulta Athena na gold com resultado não vazio; `terraform destroy` ao fim de cada sessão; 6 evidências com data e hora | **Parcial.** Em 2026-12-07 o Glue Job rodou com `SUCCEEDED` sobre 5.000.000 de eventos (239 s) e o Athena foi verificado na gold (Q3 = 127.579.287,65). As evidências 1 a 6 estão salvas em `aws-lab/evidencias/` (7 arquivos, com dois prints do Athena; do aluno, que conferiu máscara e data/hora; eu não vi as imagens). O `destroy` foi executado pelo aluno em 2026-12-08 (`06-destroy.png`) e verificado depois, em 2026-12-08 11:28 (-0300), em sessão nova: bucket 404, job/crawler/database inexistentes, `terraform state list` vazio. A duração do destroy não foi registrada. |
+| O9 | Estimar o custo para 1 TB por base | Conta com preço unitário, fonte, data e premissas, em `aws-lab/nuvem.md` | Estimativa teórica escrita, com o job medido no Lab (239 s, 478 DPU-s para 5M) e extrapolação linear para 1 TB, não validada. Continua em "MEDIR NO LAB" só o custo real do Athena no console de billing. |
 | O10 | Documentação | Documentos exigidos pelo enunciado presentes (ver cronograma) | Parcial: ver "Cronograma" para a lista do que falta. |
 
 ## Dados e fontes
@@ -115,13 +115,13 @@ Arquivo-fonte editável: [`img/arquitetura.py`](img/arquitetura.py). Rode `pytho
 
 | # | Risco | Efeito | Mitigação adotada ou prevista | Situação |
 |---|---|---|---|---|
-| R1 | Sessão do Learner Lab de cerca de 4 horas e credenciais temporárias | Perder o apply no meio da etapa | Scripts de sessão (`ingest_raw.sh`, `run_glue.sh`, `crawl_and_query.sh`, `destroy.sh`), `terraform destroy` ao fim de cada sessão e volume pequeno antes do completo | Mitigação testada em 2026-12-07: o pipeline completo levou cerca de 35 minutos, bem abaixo das 4 h. O `destroy.sh` ainda não foi executado. |
+| R1 | Sessão do Learner Lab de cerca de 4 horas e credenciais temporárias | Perder o apply no meio da etapa | Scripts de sessão (`ingest_raw.sh`, `run_glue.sh`, `crawl_and_query.sh`, `destroy.sh`), `terraform destroy` ao fim de cada sessão e volume pequeno antes do completo | Mitigação testada em 2026-12-07: o pipeline completo levou cerca de 35 minutos, bem abaixo das 4 h. O destroy foi executado em 2026-12-08 e verificado. |
 | R2 | SCP do Lab bloqueia `aws_s3_bucket` | `apply` falha | Uso de `awscc_s3_bucket` (ver "Revisão do desenho") | Medido: `awscc_s3_bucket` criado em 27 s. O `aws_s3_bucket` nativo não foi testado no Lab. |
 | R3 | Sem criação de IAM no Lab | Job e crawler sem papel | LabRole referenciada por ARN (`var.arn_labrole`), zero `aws_iam_*` | Decidido no código. |
 | R4 | Imagem Docker não constrói ou ambiente difere do pedido | Estágios não executam e não pontuam | Versões fixadas. A base foi trocada para `bookworm` (ver revisão). | Corrigido no `Dockerfile`. **Não reconstruí a imagem agora.** |
 | R5 | Spark offline no container sem DNS | Spark falha ao resolver o IP local | `SPARK_LOCAL_IP=127.0.0.1` e `SPARK_MASTER_HOST=127.0.0.1` no `Dockerfile` | Configurado. |
 | R6 | Saída do Spark em diretórios `part-*` | Arquivo de saída não encontrado | Consolidar em arquivo único antes de terminar cada estágio | Sujeito à checagem final (O2). |
-| R7 | Custo teórico do 1 TB divergir do real | Estimativa sem medição | Premissas declaradas em `nuvem.md`. Medir tempo e DPU-hora no Lab. | Job medido (239 s, 478 DPU-s); 1 TB segue como extrapolação linear. Abertos: destroy e custo real do Athena. |
+| R7 | Custo teórico do 1 TB divergir do real | Estimativa sem medição | Premissas declaradas em `nuvem.md`. Medir tempo e DPU-hora no Lab. | Job medido (239 s, 478 DPU-s); 1 TB segue como extrapolação linear. Aberto: custo real do Athena. |
 | R8 | Documentos incompletos ao fim do prazo | Perda de nota na Parte C | Cronograma abaixo, com a lista do que falta | Em aberto. |
 | R9 | Credenciais ou estado do Terraform versionados por engano | Vazamento | `.gitignore` cobre `*.tfvars`, `*.tfstate`, `.terraform/` e `.env`. O `aws-lab/.gitignore` do enunciado também protege. | Mitigado. |
 | R10 | Documentação inconsistente com o código | Avaliador vê dois valores | O código usa `G.1X` e `number_of_workers = 2`. | **Corrigida:** `nuvem.md` e `DECISOES.md` agora escrevem `G.1X`. |
@@ -150,6 +150,7 @@ As datas vêm de `git log` e são as reais. Todos os horários estão em -0300.
 | 2026-12-07 20:08 | `eb9d941` | `run.sh` liga os 11 estágios, `Dockerfile` com fastapi e uvicorn |
 | 2026-12-07 ~20:15 | (este commit) | `docs/planejamento.md` e `docs/img/arquitetura.*` |
 | 2026-12-07 ~22:30 em diante | (sem commit) | Sessão do Learner Lab, cerca de 35 minutos de relógio: `plan` e `apply`, ingestão de 887.662.819 B, Glue Job (50k em 87 s; 5M em 239 s), crawler (2 tabelas após correção), consultas Athena e experimento de organização física. Correções de `glue.tf`, `crawl_and_query.sh` e `destroy.sh`, e preenchimento de `nuvem.md` |
+| 2026-12-08 | (sem commit) | Prints de evidência 1 a 6 salvos em `aws-lab/evidencias/` (do aluno). `destroy` executado pelo aluno (`06-destroy.png`) e verificado às 11:28 (-0300) em sessão nova: bucket 404, job/crawler/database inexistentes, `terraform state list` vazio. Duração do destroy não registrada |
 
 Os commits de 19:32 e de 20:08 foram feitos em lote, com o mesmo horário dentro de cada grupo. O histórico mostra a ordem lógica do trabalho, mas **não** mostra um desenvolvimento espalhado por dias.
 
@@ -157,7 +158,7 @@ Os commits de 19:32 e de 20:08 foram feitos em lote, com o mesmo horário dentro
 
 | Item | Referência |
 |---|---|
-| Reexecutar os 11 estágios no container construído a partir do `Dockerfile` e conferir cabeçalhos, ordenação e casas decimais | Etapa 8 do roteiro |
+| Conferir cabeçalhos, ordenação e casas decimais das saídas dos estágios no container (a imagem foi construída e os 10 estágios com `--output` passaram na amostra; o estágio `api` não consta nessa execução) | Etapa 8 do roteiro |
 | Rodar o job localmente e comparar `receita_por_categoria` com a saída do `sql` | O7 |
 | Escrever `docs/fundamentos.md` (inclui a conta do HDFS e riscos de privacidade) | Enunciado |
 | Escrever `docs/modelo-dimensional.md` e `.sql` | Enunciado |
@@ -166,8 +167,6 @@ Os commits de 19:32 e de 20:08 foram feitos em lote, com o mesmo horário dentro
 | Escrever `docs/api.md` e testes da API | O4 |
 | Preencher `docs/DECISOES.md` para os 11 estágios (hoje só a nuvem está preenchida) | Enunciado |
 | Escrever `docs/USO_DE_IA.md` e `docs/ia/` | Enunciado |
-| Capturar os 6 prints de evidência (o do `apply` deve ser de um re-apply idempotente, declarado em `nuvem.md`) | O8 |
-| Executar `destroy.sh` e medir o resultado (antes de fechar a sessão do Lab) | O8 |
 | Registrar o custo real do Athena no console de billing | R7 |
 | Entrega: PR somente com `entrega/<RA>.md` | Seção 6 do enunciado |
 

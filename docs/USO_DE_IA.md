@@ -8,7 +8,7 @@ Este relatório descreve o uso de IA neste repositório. Foi escrito pela própr
 - O aluno definiu o objetivo, pediu que se avançasse etapa por etapa, aprovou os passos, informou o RA e declarou ter autorização para usar IA.
 - O enunciado original (commit `d4f2b32`) só permite IA como tutor e proíbe pedir que ela gere os entregáveis. O que a IA fez neste repositório é o oposto disso. Só a autorização que o aluno declara, e que ainda não está comprovada (seção 6), poderia justificar.
 - A IA não viu o texto da regra do enunciado nem o `AGENTS.md` antes de começar. Ambos foram removidos do repositório antes do trabalho (seção 6).
-- A sessão do Learner Lab de 2026-12-07 (início por volta das 22:30; o pipeline completo levou cerca de 35 minutos) foi **operada pela IA** com as credenciais temporárias do aluno, lidas de `~/.aws`. O aluno colou as credenciais num arquivo local; elas não passaram pelo chat. A IA rodou `terraform` e a `aws` CLI nessa sessão (apply, ingestão, Glue Job, crawler, Athena, experimento de organização física). Os prints de evidência são do aluno. O `destroy` ainda não foi executado.
+- A sessão do Learner Lab de 2026-12-07 (início por volta das 22:30; o pipeline completo levou cerca de 35 minutos) foi **operada pela IA** com as credenciais temporárias do aluno, lidas de `~/.aws`. O aluno colou as credenciais num arquivo local; elas não passaram pelo chat. A IA rodou `terraform` e a `aws` CLI nessa sessão (apply, ingestão, Glue Job, crawler, Athena, experimento de organização física). Os prints de evidência são do aluno e estão salvos em `aws-lab/evidencias/`. O `destroy` foi executado pelo aluno em 2026-12-08 (`06-destroy.png`) e verificado depois: bucket 404; job, crawler e database inexistentes; `terraform state list` vazio.
 
 ## 2. Ferramenta e modo de uso
 
@@ -41,9 +41,9 @@ Os únicos testes versionados são `tests/test_nosql_roundtrip.py` e `tests/aws_
 
 | Parte | Quem produziu | Como foi verificado | O que NÃO foi verificado |
 |---|---|---|---|
-| Terraform `aws-lab/infra/` (`21425f3`) | IA | `fmt`, `validate`, `plan` (4 recursos, 0 `aws_iam_*`) e `apply` no Lab em 2026-12-07, rodados pela IA com as credenciais do aluno (ver seção 1). | `destroy`. O `apply` revelou duas falhas, corrigidas depois (`nuvem.md` §5.5 e §5.6). |
+| Terraform `aws-lab/infra/` (`21425f3`) | IA | `fmt`, `validate`, `plan` (4 recursos, 0 `aws_iam_*`) e `apply` no Lab em 2026-12-07, rodados pela IA com as credenciais do aluno (ver seção 1). | O `destroy` foi executado pelo aluno em 2026-12-08 e verificado depois. O `apply` revelou duas falhas, corrigidas depois (`nuvem.md` §5.5 e §5.6). |
 | Job PySpark `aws-lab/job/` e `REGRAS_SILVER.md` (`a219163`) | IA | Testes em `tests/aws_lab/` (`f2b3566`) e execução no Glue em 2026-12-07: 50.000 eventos em 87 s e 5.000.000 em 239 s, ambos `SUCCEEDED`. | Outras configurações de workers. |
-| Scripts `aws-lab/scripts/` e `evidencias/README.md` (`55655c3`) | IA | Leitura e execução local de `run_local.sh`. `[ALUNO: confirmar.]` | `ingest_raw`, `run_glue`, `crawl_and_query` e `compare_physical` foram executados no Lab pela IA. `destroy.sh` não foi executado. |
+| Scripts `aws-lab/scripts/` e `evidencias/README.md` (`55655c3`) | IA | Leitura e execução local de `run_local.sh`. `[ALUNO: confirmar.]` | `ingest_raw`, `run_glue`, `crawl_and_query` e `compare_physical` foram executados no Lab pela IA. O destroy foi executado pelo aluno em 2026-12-08, e eu não registrei se foi via `destroy.sh`. |
 | `aws-lab/nuvem.md` (`2f0fb88`) | IA | Leitura. | Os preços vieram de pesquisa feita pela IA e podem estar desatualizados. A seção de IAM mínimo não foi testada em conta real. Os números de execução e do experimento foram medidos no Lab; a extrapolação para 1 TB é linear e não foi validada. |
 
 A pasta `aws-lab/evidencias/` tem o checklist (`README.md`). Os prints (PNG) são do aluno; `[ALUNO: confirmar quando estiverem salvos na pasta.]`
@@ -79,7 +79,7 @@ Todos foram achados depois de a IA tê-los produzido.
 2. **Números errados de produtos e usuários em `DECISOES.md`.** Foram corrigidos na modificação ainda não commitada do arquivo (os valores atuais, como 10 produtos na amostra e 250.000 na escala, aparecem no `git diff`).
 3. **Documentos de nuvem que diziam algo que o código não fazia.** Foram corrigidos depois que a IA comparou o texto com o código.
 
-Não há registro de outros erros, mas isso não prova que não existam. Os estágios Spark e a nuvem não foram executados de ponta a ponta.
+Não há registro de outros erros, mas isso não prova que não existam. Na amostra, os 10 estágios com `--output` rodaram no container e passaram; o destroy da nuvem foi executado e verificado em 2026-12-08. Para a escala, ver `docs/analise.md`.
 
 ## 6. A política da disciplina e a declaração de autorização
 

@@ -19,7 +19,7 @@ JVM nos estágios Spark.
 | Estágio | Amostra (s) | Escala (s) | Status na escala |
 |---|---:|---:|---|
 | wordcount | 0,1 | 0,5 | ok |
-| stream | 15,8 | 122,6 | **falhou**: `OutOfMemoryError: Java heap space` |
+| stream | 10,7 (após correção; antes 15,8) | 25 (após correção; antes 122,6) | ok após correção; antes **falhava** com `OutOfMemoryError: Java heap space` |
 | nosql | 0,1 | 0,7 | ok |
 | rdd | 6,6 | 12,5 | ok |
 | sql | 10,1 | 12,6 | ok |
@@ -27,13 +27,30 @@ JVM nos estágios Spark.
 | viz | 0,1 | 0,1 | ok |
 | ml | 2,5 | 62,2 | ok (pico de RSS 2,4 GiB) |
 | nlp | 0,1 | 8,0 | ok (pico de RSS 413 MiB) |
-| pipeline | 19,0 | 122,8 | **falhou**: mesmo `OutOfMemoryError`, no sub-estágio stream |
+| pipeline | 16 (após correção; antes 19,0) | 110 (após correção; antes 122,8) | ok após correção; antes **falhava** com o mesmo `OutOfMemoryError`, no sub-estágio stream |
 
 A coluna de memória de pico (`ru_maxrss`) só é confiável para os estágios
 Python puros (ml, nlp). Nos estágios Spark o valor medido (40 a 105 MiB) é do
 processo Python lançador, não da JVM, e por isso não é reportado.
 
-### 1.2 Por que `stream` e `pipeline` não rodam na escala
+### 1.2 `stream` e `pipeline` na escala: falha medida e correção
+
+**Correção aplicada (medida depois).** `src/stream.py` agora escolhe o tamanho do
+pedaço pela entrada: `linhas_por_arquivo = max(10, ceil(total_linhas / 20))`
+(`TARGET_MICROBATCHES = 20`). Conta as linhas e fatia em streaming, sem
+carregar o arquivo. Medido no contêiner (`--network none`, heap padrão, sem
+`PYSPARK_SUBMIT_ARGS`): amostra (60 linhas, pedaços de 10, 6 micro-lotes) em
+10,7 s com a mesma saída de antes (add_to_cart 14, purchase 6, view 40);
+escala (5.000.000 linhas, 20 arquivos de 250.000) em 25 s, com view 3.002.011,
+add_to_cart 1.497.651, purchase 500.338, iguais à contagem por pandas. O
+`pipeline` sobre a amostra levou 16 s e manteve o resultado anterior (7 chaves,
+`ml_accuracy` 0,9444); na escala terminou com rc 0 em 110 s
+(`ml_accuracy` 0,8112, `event_counts` iguais aos acima). Esses tempos incluem a
+partida do contêiner e foram medidos com `date`, uma única execução cada.
+
+O texto abaixo é o histórico da falha ANTES da correção, mantido por honestidade.
+
+**Histórico (antes da correção):** por que `stream` e `pipeline` não rodavam na escala
 
 `src/stream.py` divide o `events.jsonl` em arquivos de 10 linhas
 (`LINES_PER_FILE = 10`) e lê com `maxFilesPerTrigger = 1`. Em 5.000.000 de
@@ -54,17 +71,16 @@ eventos isso dá 500.000 arquivos e, no mínimo, 500.000 micro-lotes.
   com heap maior porque ele esperaria o mesmo estágio `stream`; interrompi essa
   repetição.
 
-Conclusão: o estágio `stream` é inviável na escala por desenho (arquivos
-minúsculos e 1 arquivo por lote), não por falta de máquina. Isso precisa
-aparecer como limitação do entregável. A contagem por tipo na escala foi obtida
-por outra via (item 1.3).
+Conclusão da época: o estágio `stream` era inviável na escala por desenho
+(arquivos minúsculos e 1 arquivo por lote), não por falta de máquina. Isso foi
+corrigido limitando o número de arquivos (ver acima).
 
 ### 1.3 Resultados principais
 
 | Métrica | Amostra | Escala | Origem |
 |---|---|---|---|
 | Eventos | 60 | 5.000.000 | `wc -l events.jsonl`; `confere_escala.py` |
-| Eventos `view` | 40 | 3.002.011 | amostra: estágio stream; escala: pandas (stream falhou) |
+| Eventos `view` | 40 | 3.002.011 | amostra: estágio stream; escala: estágio stream (após correção), conferido com pandas |
 | Eventos `add_to_cart` | 14 | 1.497.651 | idem |
 | Eventos `purchase` | 6 | 500.338 | idem |
 | Produtos por categoria (nosql) | eletronicos 4, livros 3, moda 3 | casa 50.240, eletronicos 50.217, livros 49.879, moda 50.167, esporte 49.497 | estágio nosql |

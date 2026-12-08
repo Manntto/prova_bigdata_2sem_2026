@@ -37,13 +37,13 @@ Uso:
 Estágios válidos (11):
   wordcount   contador de palavras (MapReduce)
   stream      processamento em streaming
-  nosql       carga em NoSQL (DynamoDB/MongoDB)
+  nosql       catálogo em modelo de documento (NoSQL)
   rdd         operações RDD (Spark)
   sql         consultas SQL (Spark SQL)
-  ml          machine learning (Spark MLlib)
+  ml          machine learning (scikit-learn)
   nlp         processamento de linguagem natural
-  dw          data warehouse (camadas raw/silver/gold)
-  viz         visualização de dados
+  dw          top 5 categorias por receita (DW)
+  viz         dataset do dashboard (pct_share)
   pipeline    pipeline completo local (raw -> silver -> gold)
   api         API REST (sem --output; aceita --port, default 8000)
 

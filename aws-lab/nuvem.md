@@ -7,7 +7,7 @@
 > Os números marcados como "medido" vêm da sessão do Learner Lab de
 > 2026-12-07 (us-east-1, identidade voclabs, bucket
 > `bigdata-prova-1120245-2026`). Marcadores **[MEDIR NO LAB]** indicam o que
-> ainda não foi medido (destroy e custo real do Athena no console de billing).
+> ainda não foi medido (custo real do Athena no console de billing). O destroy foi executado em 2026-12-08 (ver §1.13).
 
 ---
 
@@ -241,10 +241,10 @@ O script:
    receita_por_categoria`) e imprime `DataScannedInBytes` e o resultado de
    cada consulta. O script **não verifica automaticamente** que o resultado
    é não vazio: ele só falha se a consulta falhar. Conferir o resultado
-   impresso é manual (evidência `05-athena-gold.png`).
+   impresso é manual (evidência `05-athena-gold-1.png` e `05-athena-gold-2.png`).
 
 Capture o print da consulta com resultado visível (evidência
-`05-athena-gold.png`).
+`05-athena-gold-1.png` e `05-athena-gold-2.png`).
 
 Consulta executada pelo script (também pode ser executada diretamente no
 console Athena):
@@ -270,7 +270,7 @@ crawler (`TablesCreated=2`), duração 55,6 s no último run (mediana 46,5 s).
 ### 1.12 Capturar evidências
 
 Siga o checklist completo em `aws-lab/evidencias/README.md`. Em resumo,
-os 6 prints obrigatórios são:
+os 6 itens obrigatórios (7 arquivos, pois o item 5 tem dois prints do Athena) estão salvos em `aws-lab/evidencias/`:
 
 | Print | Conteúdo |
 |---|---|
@@ -278,7 +278,8 @@ os 6 prints obrigatórios são:
 | `02-apply.png` | `terraform apply` com `Apply complete!` |
 | `03-s3-raw.png` | `s3 ls --summarize` com `Total Objects: 4` |
 | `04-glue-succeeded.png` | Glue Job com status `SUCCEEDED` |
-| `05-athena-gold.png` | Consulta Athena com resultado não vazio |
+| `05-athena-gold-1.png` | Consulta Athena na gold (print 1 de 2) |
+| `05-athena-gold-2.png` | Consulta Athena na gold (print 2 de 2) |
 | `06-destroy.png` | `terraform destroy` com `Destroy complete!` |
 
 ### 1.13 Destroy obrigatório ao final de cada sessão
@@ -298,8 +299,13 @@ O script:
 3. Verifica que o bucket foi removido: `aws s3api head-bucket` deve retornar
    erro 404.
 
-Capture o print ao final (evidência `06-destroy.png`). O destroy ainda não
-foi executado: **[MEDIR NO LAB]** (tempo e resultado do `destroy.sh`).
+Capture o print ao final (evidência `06-destroy.png`). O destroy foi executado pelo aluno em 2026-12-08 (print
+`06-destroy.png`). A verificação, feita depois, em 2026-12-08 11:28 (-0300) com
+credenciais de uma sessão nova, deu: `aws s3api head-bucket` retornou 404;
+`aws glue get-job`, `get-crawler` e `get-database` retornaram `EntityNotFound`;
+`aws s3 ls` não listou buckets; `terraform state list` veio vazio. A duração e
+a saída de texto do destroy não foram registradas (só o print), então não há
+tempo medido.
 
 > Se a sessão expirar antes do destroy, reexporte as credenciais na sessão
 > seguinte e execute `destroy.sh` antes de qualquer `apply`.
@@ -948,8 +954,9 @@ awscc), sem efeito no resultado.
   remoção do bucket falharia.
 - **Contorno:** o `destroy.sh` passou a apagar todas as versões e delete
   markers antes do `terraform destroy`.
-- **Impacto:** passo extra no destroy. O
-  destroy ainda não foi executado no Lab: **[MEDIR NO LAB]**.
+- **Impacto:** passo extra no destroy. O destroy foi executado em 2026-12-08
+  e verificado (bucket 404; job, crawler e database inexistentes). A duração
+  não foi registrada (só o print `06-destroy.png`).
 
 ### 5.8 Job Glue: módulos irmãos e argumentos
 
@@ -970,4 +977,6 @@ awscc), sem efeito no resultado.
 - O `awscc_s3_bucket` aparece como "updated in-place" em todo `plan`
   (ver §5.4).
 - Custo real do Athena no console de billing: **[MEDIR NO LAB]**.
-- Destroy: **[MEDIR NO LAB]**.
+- Destroy: executado em 2026-12-08 e verificado (bucket 404; job, crawler e
+  database `EntityNotFound`; `terraform state list` vazio). Duração não
+  registrada (só o print `06-destroy.png`).
