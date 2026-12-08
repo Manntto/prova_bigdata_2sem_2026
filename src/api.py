@@ -42,8 +42,8 @@ def carregar_dados(input_dir: str) -> None:
     receitas.sort(key=lambda r: r["category"])
     _dados["receita_por_categoria"] = receitas
 
-    # Índice para busca O(1) por categoria (chave normalizada: strip+lower)
-    _dados["receita_index"] = {r["category"].strip().lower(): r for r in receitas}
+    # Índice para busca O(1) por categoria (busca EXATA, sem normalização)
+    _dados["receita_index"] = {r["category"]: r for r in receitas}
 
     # 2. dashboard_dataset.csv → lista de {category, revenue, rank (int), pct_share}
     #    Este arquivo é a fonte canônica para /top-categorias pois contém pct_share.
@@ -82,14 +82,6 @@ def carregar_dados(input_dir: str) -> None:
 # Resposta JSON com chaves ordenadas
 # ---------------------------------------------------------------------------
 
-def _json_response(data, status_code: int = 200) -> JSONResponse:
-    content = json.dumps(data, sort_keys=True, ensure_ascii=False).encode("utf-8")
-    return JSONResponse(content=None, status_code=status_code,
-                        media_type="application/json; charset=utf-8",
-                        headers={"content-length": str(len(content))},
-                        background=None)
-
-
 def ordered_json(data, status_code: int = 200) -> JSONResponse:
     body = json.dumps(data, sort_keys=True, ensure_ascii=False)
     return JSONResponse(
@@ -123,8 +115,7 @@ def receita_por_categoria():
 
 @app.get("/receita-por-categoria/{categoria}")
 def receita_por_categoria_categoria(categoria: str):
-    chave = categoria.strip().lower()
-    item = _dados["receita_index"].get(chave)
+    item = _dados["receita_index"].get(categoria)
     if item is None:
         return ordered_json(
             {"erro": f"categoria '{categoria}' não encontrada"},
